@@ -1,43 +1,45 @@
 # International Student Job Data Engineering Platform
 
-## Project Overview
+## Project Summary
 
-This project focuses on building an end-to-end data engineering pipeline that collects U.S. job postings from multiple APIs.
+This project focuses on building a data engineering pipeline that collects job postings from Greenhouse, Lever, Ashby, and Headcount. The pipeline removes duplicate jobs, checks job availability, filters U.S. jobs, standardizes job information, classifies work authorization information, and stores the processed data in PostgreSQL.
 
-The main goal is to process and organize job market data to help international students find opportunities based on work authorization, visa sponsorship, and employment requirements.
+The main goal is to make the job search easier and more effective for international students.
 
-The project will cover data extraction, inspection, deduplication, transformation, database development, and data warehousing.
-
-## Data Sources
-
-- Headcount
-- Greenhouse
-- Lever
-- Ashby
-
-## Current Progress
-
-The following stages have been implemented:
-
-- **Data Extraction:** Collect job postings from APIs and save the original data as JSON.
-- **Data Inspection:** Check job relevance and work authorization information.
-- **Deduplication:** Identify duplicate job postings.
-- **Availability Verification:** Check whether job postings are still available.
-
-## Technologies
+## Technology Stack
 
 - Python
+- PostgreSQL
+- SQL
 - REST APIs
 - JSON
+- Requests
+- Psycopg2
+- Python-dotenv
+- VS Code
 - Git and GitHub
 
-## Next Steps
+## How to Run the Project
 
-- Schema inspection
-- Data transformation
-- Database development
-- Data warehousing and analysis
+1. Clone the GitHub repository.
+2. Install the required Python libraries:
 
-## Project Status
+```
+pip install -r requirements.txt
+```
 
-This project is currently under development. More features and documentation will be added as the pipeline progresses.
+3. Create a PostgreSQL database named `international_student_jobs`.
+4. Configure the database connection in the `.env` file.
+5. Set up and verify the database:
+
+```
+python database/setup_database.py
+```
+
+6. Run the pipeline:
+
+```
+python run_pipeline.py
+```
+
+Note: The database connection and all eight tables have been successfully verified. Full pipeline testing is still in progress.
