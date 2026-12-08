@@ -1,28 +1,26 @@
 
-import os
 import json
-import requests
+import os
+import re
+import sys
 from pathlib import Path
 from datetime import datetime, timezone
 
+import requests
+from dotenv import load_dotenv
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
-# ---------------------------------
-# Configuration
-# ---------------------------------
 
 project_root = Path(__file__).resolve().parents[1]
+load_dotenv(project_root / ".env")
+
 source_folder = project_root / "data" / "raw" / "headcount"
 
+api_url = "https://api.headcountlabs.com/v1/jobs"
 api_key = os.getenv("HEADCOUNT_API_KEY")
 
-if not api_key:
-    raise SystemExit("HEADCOUNT_API_KEY is missing")
-
-url = "https://api.headcountlabs.com/v1/jobs"
-
-headers = {
-    "Authorization": f"Bearer {api_key}"
-}
+page_size = 250
 
 companies = [
     "Alarm.com",
@@ -34,156 +32,286 @@ companies = [
     "Mars",
     "Booz Allen Hamilton",
     "Leidos",
-    "Noblis"
+    "Noblis",
 ]
 
-PAGE_SIZE = 250
-MAX_PAGES = None
+
+# Retry temporary API failures
+def create_session():
+    session = requests.Session()
+
+    retries = Retry(
+        total=3,
+        backoff_factor=1,
+        status_forcelist=[408, 429, 500, 502, 503, 504],
+        allowed_methods=["GET"],
+        respect_retry_after_header=True
+    )
+
+    session.mount("https://", HTTPAdapter(max_retries=retries))
+
+    session.headers.update({
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json"
+    })
+
+    return session
 
 
-# ---------------------------------
-# Extract jobs
-# ---------------------------------
+# Validate job IDs
+def validate_jobs(jobs, company):
+    if not isinstance(jobs, list):
+        raise ValueError(f"{company}: Invalid jobs list")
 
-def extract_jobs(company):
+    for job in jobs:
+        if not isinstance(job, dict):
+            raise ValueError(f"{company}: Invalid job record")
+
+        job_id = job.get("job_id")
+
+        if (
+            job_id is None
+            or isinstance(job_id, bool)
+            or not str(job_id).strip()
+        ):
+            raise ValueError(f"{company}: Job ID is missing")
+
+
+# Extract all pages for one company
+def extract_company(session, company):
     pages = []
+    seen_jobs = {}
+    used_cursors = set()
     cursor = None
-    seen_cursors = set()
+    page_number = 0
 
     while True:
         params = {
             "country": "US",
             "currentness": "current",
             "company": company,
-            "limit": PAGE_SIZE
+            "limit": page_size
         }
 
         if cursor:
             params["cursor"] = cursor
 
-        try:
-            response = requests.get(
-                url,
-                headers=headers,
-                params=params,
-                timeout=30
+        response = session.get(
+            api_url,
+            params=params,
+            timeout=60
+        )
+
+        response.raise_for_status()
+        data = response.json()
+
+        if not isinstance(data, dict):
+            raise ValueError(f"{company}: Invalid API response")
+
+        jobs = data.get("data")
+        validate_jobs(jobs, company)
+
+        next_cursor = data.get("next_cursor")
+        unique_jobs = []
+
+        for job in jobs:
+            job_id = str(job["job_id"]).strip()
+
+            if job_id in seen_jobs:
+                if seen_jobs[job_id] != job:
+                    raise ValueError(
+                        f"{company}: Conflicting data for job {job_id}"
+                    )
+                continue
+
+            seen_jobs[job_id] = job
+            unique_jobs.append(job)
+
+        page = dict(data)
+        page["data"] = unique_jobs
+        pages.append(page)
+
+        page_number += 1
+
+        print(
+            f"{company}: page {page_number}, "
+            f"{len(unique_jobs)} jobs"
+        )
+
+        if not next_cursor:
+            break
+
+        if not isinstance(next_cursor, str):
+            raise ValueError(f"{company}: Invalid pagination cursor")
+
+        if (
+            next_cursor == cursor
+            or next_cursor in used_cursors
+            or not jobs
+            or not unique_jobs
+        ):
+            raise ValueError(
+                f"{company}: Pagination failed or repeated page"
             )
 
-            response.raise_for_status()
-            data = response.json()
+        used_cursors.add(next_cursor)
+        cursor = next_cursor
 
-            if not isinstance(data, dict):
-                raise ValueError("Invalid API response")
-
-            if not isinstance(data.get("data"), list):
-                raise ValueError("Missing jobs list")
-
-            if "next_cursor" not in data:
-                raise ValueError("Missing pagination field")
-
-            pages.append(data)
-
-            print(
-                f"{company}: Page {len(pages)} - "
-                f"{len(data['data'])} jobs"
-            )
-
-            next_cursor = data["next_cursor"]
-
-            if not next_cursor:
-                return pages, True
-
-            if next_cursor == cursor or next_cursor in seen_cursors:
-                print(f"{company}: Repeated pagination cursor")
-                return None, False
-
-            seen_cursors.add(next_cursor)
-            cursor = next_cursor
-
-            if MAX_PAGES is not None and len(pages) >= MAX_PAGES:
-                return pages, False
-
-        except (requests.RequestException, ValueError) as e:
-            print(f"{company}: Extraction failed - {e}")
-            return None, False
-
-
-# ---------------------------------
-# Save raw JSON
-# ---------------------------------
-
-def save_jobs(company, pages, complete):
-
-    company_name = company.lower().replace(" ", "_")
-
-    # Compare jobs without depending on API result order
-    jobs = {
-        job["job_id"]: job
-        for page in pages
-        for job in page["data"]
-        if job.get("job_id")
+    result = {
+        "source": "headcount",
+        "company_query": company,
+        "extracted_at": datetime.now(timezone.utc).isoformat(),
+        "complete": True,
+        "pages": pages
     }
+
+    return result, seen_jobs
+
+
+# Read job records from a saved snapshot
+def snapshot_jobs(data):
+    if not isinstance(data, dict):
+        raise ValueError("Invalid previous Headcount snapshot")
+
+    pages = data.get("pages")
+
+    if not isinstance(pages, list):
+        raise ValueError("Previous snapshot has no pages")
+
+    jobs = {}
+
+    for page in pages:
+        if not isinstance(page, dict):
+            raise ValueError("Invalid saved page")
+
+        records = page.get("data")
+        validate_jobs(records, "Previous snapshot")
+
+        for job in records:
+            job_id = str(job["job_id"]).strip()
+
+            if job_id in jobs and jobs[job_id] != job:
+                raise ValueError(
+                    f"Conflicting saved job ID: {job_id}"
+                )
+
+            jobs[job_id] = job
+
+    return jobs
+
+
+# Compare with the latest saved snapshot
+def has_changes(company, current_jobs):
+    company_name = re.sub(
+        r"[^a-z0-9]+", "_", company.lower()
+    ).strip("_")
 
     previous_files = list(
         source_folder.glob(f"*/{company_name}_*.json")
     )
 
-    if previous_files:
-        latest_file = max(
-            previous_files,
-            key=lambda path: path.stat().st_mtime
-        )
+    if not previous_files:
+        return True
 
-        with open(latest_file, encoding="utf-8") as f:
-            previous = json.load(f)
+    latest_file = max(
+        previous_files,
+        key=lambda path: path.stat().st_mtime_ns
+    )
 
-        previous_jobs = {
-            job["job_id"]: job
-            for page in previous["pages"]
-            for job in page["data"]
-            if job.get("job_id")
-        }
+    with open(latest_file, encoding="utf-8") as f:
+        previous_data = json.load(f)
 
-        if (
-            jobs == previous_jobs
-            and complete == previous.get("complete")
-        ):
-            print(f"{company}: No job changes - skipped saving")
-            return
+    previous_jobs = snapshot_jobs(previous_data)
 
-    # Create timestamped snapshot
-    run_time = datetime.now(timezone.utc)
+    return current_jobs != previous_jobs
 
-    date_folder = run_time.strftime("%Y-%m-%d")
-    timestamp = run_time.strftime("%H%M%S_%f")
 
-    folder = source_folder / date_folder
+# Save complete raw JSON
+def save_snapshot(company, data):
+    now = datetime.now(timezone.utc)
+    folder = source_folder / now.strftime("%Y-%m-%d")
     folder.mkdir(parents=True, exist_ok=True)
 
+    company_name = re.sub(
+        r"[^a-z0-9]+", "_", company.lower()
+    ).strip("_")
+
+    timestamp = now.strftime("%H%M%S_%f")
     output_file = folder / f"{company_name}_{timestamp}.json"
+    temp_file = output_file.with_suffix(".tmp")
 
-    snapshot = {
-        "source": "headcount",
-        "company_query": company,
-        "extracted_at": run_time.isoformat(),
-        "complete": complete,
-        "pages": pages
-    }
+    try:
+        with open(temp_file, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
 
-    with open(output_file, "w", encoding="utf-8") as f:
-        json.dump(snapshot, f, indent=2, ensure_ascii=False)
+        temp_file.replace(output_file)
 
-    print(f"{company}: Unique jobs: {len(jobs)}")
-    print(f"Extraction complete: {complete}")
+    finally:
+        if temp_file.exists():
+            temp_file.unlink()
+
     print(f"Saved: {output_file}")
 
 
-# ---------------------------------
-# Run extraction
-# ---------------------------------
+def main():
+    if not api_key:
+        print("HEADCOUNT_API_KEY is missing from .env")
+        return 1
 
-for company in companies:
-    pages, complete = extract_jobs(company)
+    total_jobs = 0
+    changed = 0
+    failed = []
+    completed = 0
 
-    if pages is not None:
-        save_jobs(company, pages, complete)
+    session = create_session()
+
+    try:
+        for company in companies:
+            try:
+                data, jobs = extract_company(session, company)
+                total_jobs += len(jobs)
+                completed += 1
+
+                if has_changes(company, jobs):
+                    save_snapshot(company, data)
+                    changed += 1
+                else:
+                    print(
+                        f"{company}: no job changes - skipped saving"
+                    )
+
+                print(f"{company}: {len(jobs)} unique jobs")
+
+            except (
+                requests.RequestException,
+                OSError,
+                ValueError,
+                TypeError
+            ) as e:
+                print(f"{company}: extraction failed - {e}")
+                failed.append(company)
+
+    finally:
+        session.close()
+
+    print("\nHEADCOUNT EXTRACTION SUMMARY")
+    print("=" * 40)
+    print(f"Companies: {len(companies)}")
+    print(f"Completed: {completed}")
+    print(f"Jobs extracted: {total_jobs}")
+    print(f"Changed snapshots: {changed}")
+    print(f"Failed companies: {len(failed)}")
+
+    for company in failed:
+        print(f"Failed: {company}")
+
+    if failed:
+        print("Headcount extraction incomplete")
+        return 1
+
+    print("Headcount extraction completed successfully")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

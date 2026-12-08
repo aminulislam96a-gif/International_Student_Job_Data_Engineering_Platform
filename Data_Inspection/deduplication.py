@@ -3,49 +3,30 @@ import importlib
 import json
 import os
 import re
-
 from pathlib import Path
 from collections import defaultdict
 from contextlib import redirect_stdout
-from difflib import SequenceMatcher
 from html import unescape
 from io import StringIO
 from urllib.parse import urlparse
 
 
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_FILE = ROOT / "data" / "processed" / "deduplicated_jobs.json"
+
 SOURCES = ["headcount", "lever", "ashby", "greenhouse"]
 
-ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_FILE = ROOT / "data/processed/deduplicated_jobs.json"
-
-
-# Clean text
-def clean(value):
-    if isinstance(value, dict):
-        value = value.get("value", "")
-
-    value = unescape(str(value or "")).lower()
-    value = re.sub(r"<[^>]+>", " ", value)
-    value = re.sub(r"[^a-z0-9]+", " ", value)
-
-    return " ".join(value.split())
-
-
-def company_name(value):
-    endings = {
-        "inc", "llc", "ltd", "corp",
-        "corporation", "incorporated"
-    }
-
-    return " ".join(
-        word for word in clean(value).split()
-        if word not in endings
-    )
+SOURCE_PRIORITY = {
+    "greenhouse": 0,
+    "lever": 1,
+    "ashby": 2,
+    "headcount": 3,
+}
 
 
 def get_value(value):
-    if isinstance(value, dict):
-        if value.get("state") not in (None, "known"):
+    if isinstance(value, dict) and "state" in value:
+        if value.get("state") not in ("known", "derived"):
             return None
         return value.get("value")
 
@@ -61,116 +42,229 @@ def get_id(value):
     return str(value).strip()
 
 
-def similar(first, second):
-    return SequenceMatcher(None, first, second).ratio()
+def clean(value):
+    value = get_value(value)
+
+    if value is None:
+        return ""
+
+    text = unescape(str(value)).lower()
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+
+    return " ".join(text.split())
 
 
-# Get ATS job identity
+def company_name(value):
+    endings = {
+        "inc", "llc", "ltd", "corp",
+        "corporation", "incorporated",
+    }
+
+    return " ".join(
+        word for word in clean(value).split()
+        if word not in endings
+    )
+
+
+# Identify original ATS jobs from their URLs.
 def ats_id(url):
-    parsed = urlparse(str(get_value(url) or ""))
+    url = get_value(url)
+
+    if not isinstance(url, str):
+        return None
+
+    parsed = urlparse(url.strip())
     domain = (parsed.hostname or "").lower().removeprefix("www.")
-    parts = parsed.path.strip("/").lower().split("/")
+    parts = parsed.path.strip("/").split("/")
 
-    if domain in ("boards.greenhouse.io", "job-boards.greenhouse.io"):
-        if len(parts) >= 3 and parts[1] == "jobs" and parts[2].isdigit():
-            return ("greenhouse", parts[0], parts[2])
+    if domain in (
+        "boards.greenhouse.io",
+        "job-boards.greenhouse.io",
+    ):
+        if (
+            len(parts) >= 3
+            and parts[1].lower() == "jobs"
+            and parts[2].isdigit()
+        ):
+            return (
+                "greenhouse",
+                parts[0].lower(),
+                parts[2],
+            )
 
-    if domain == "jobs.lever.co" and len(parts) >= 2:
-        return ("lever", parts[0], parts[1])
+    if domain == "jobs.lever.co":
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            return (
+                "lever",
+                parts[0].lower(),
+                parts[1].lower(),
+            )
 
-    if domain == "jobs.ashbyhq.com" and len(parts) >= 2:
-        return ("ashby", parts[0], parts[1])
+    if domain == "jobs.ashbyhq.com":
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            return (
+                "ashby",
+                parts[0].lower(),
+                parts[1].lower(),
+            )
+
+    if domain == "careers.mars.com":
+        for index, part in enumerate(parts):
+            if part.lower() != "job":
+                continue
+
+            if index + 1 >= len(parts):
+                continue
+
+            posting_id = parts[index + 1].lower()
+
+            if re.fullmatch(r"r\d+", posting_id):
+                return (
+                    "phenom",
+                    "careers.mars.com",
+                    posting_id,
+                )
 
     return None
 
 
-# Get job URLs
 def job_urls(job, source):
-    if source == "headcount":
-        urls = []
-
-        for posting in job.get("postings") or []:
-            if isinstance(posting, dict):
-                for field in ("posting_url", "application_url"):
-                    url = get_value(posting.get(field))
-
-                    if url:
-                        urls.append(url)
-
-        return urls
+    if source == "greenhouse":
+        return [job.get("absolute_url")]
 
     if source == "lever":
-        return [job.get("hostedUrl"), job.get("applyUrl")]
+        return [
+            job.get("hostedUrl"),
+            job.get("applyUrl"),
+        ]
 
     if source == "ashby":
-        return [job.get("jobUrl"), job.get("applyUrl")]
+        return [
+            job.get("jobUrl"),
+            job.get("applyUrl"),
+        ]
 
-    return [job.get("absolute_url")]
+    urls = []
+
+    for field in ("job_url", "posting_url", "url"):
+        urls.append(job.get(field))
+
+    for posting in get_value(job.get("postings")) or []:
+        if not isinstance(posting, dict):
+            continue
+
+        urls.extend([
+            posting.get("posting_url"),
+            posting.get("application_url"),
+        ])
+
+    return urls
 
 
-# Get Headcount posting IDs
 def posting_ids(job):
     ids = set()
 
-    for posting in job.get("postings") or []:
-        if isinstance(posting, dict):
-            source = get_id(posting.get("source")).lower()
-            posting_id = get_id(posting.get("source_posting_id"))
+    for posting in get_value(job.get("postings")) or []:
+        if not isinstance(posting, dict):
+            continue
 
-            if source and posting_id:
-                ids.add((source, posting_id))
+        source = get_id(posting.get("source")).lower()
+        posting_id = get_id(
+            posting.get("source_posting_id")
+        ).lower()
+
+        if source and posting_id:
+            ids.add((source, posting_id))
 
     return ids
 
 
-# Prepare job information
+def get_board(job, source):
+    for url in job_urls(job, source):
+        identity = ats_id(url)
+
+        if identity and identity[0] == source:
+            return identity[1]
+
+    return ""
+
+
 def prepare_job(job, source):
+    if not isinstance(job, dict):
+        raise ValueError(f"Invalid {source} job record")
+
     if source == "headcount":
         company = job.get("employer_name")
         job_id = job.get("job_id")
         title = job.get("title")
         description = job.get("description")
+
         locations = []
 
-        for place in job.get("locations") or []:
-            if isinstance(place, dict):
-                locations.append(
-                    place.get("name")
-                    or place.get("city")
-                    or place.get("region")
-                )
+        for item in get_value(job.get("locations")) or []:
+            location = get_value(item)
+
+            if isinstance(location, dict):
+                locations.extend([
+                    location.get("name"),
+                    location.get("city"),
+                    location.get("region"),
+                ])
+
             else:
-                locations.append(place)
+                locations.append(location)
 
     elif source == "lever":
-        url = job.get("hostedUrl") or ""
-        company = urlparse(url).path.strip("/").split("/")[0]
+        company = get_board(job, source)
         job_id = job.get("id")
         title = job.get("text")
-        description = job.get("descriptionPlain") or job.get("description")
+        description = (
+            job.get("descriptionPlain")
+            or job.get("description")
+        )
 
         categories = job.get("categories") or {}
-        location = categories.get("location") if isinstance(categories, dict) else None
-        locations = [location or job.get("location")]
+        locations = []
+
+        if isinstance(categories, dict):
+            locations.append(categories.get("location"))
+            locations.extend(categories.get("allLocations") or [])
+
+        locations.append(job.get("location"))
 
     elif source == "ashby":
-        url = job.get("jobUrl") or ""
-        company = urlparse(url).path.strip("/").split("/")[0]
+        company = get_board(job, source)
         job_id = job.get("id")
         title = job.get("title")
         description = job.get("descriptionPlain")
+
         locations = [job.get("location")]
 
-    else:
+        for item in job.get("secondaryLocations") or []:
+            if isinstance(item, dict):
+                locations.append(item.get("location"))
+
+    elif source == "greenhouse":
         company = job.get("company_name")
         job_id = job.get("id")
         title = job.get("title")
         description = job.get("content")
 
         location = job.get("location") or {}
-        locations = [
-            location.get("name") if isinstance(location, dict) else location
-        ]
+
+        if isinstance(location, dict):
+            locations = [location.get("name")]
+        else:
+            locations = [location]
+
+    else:
+        raise ValueError(f"Unknown job source: {source}")
+
+    job_id = get_id(job_id)
+
+    if not job_id:
+        raise ValueError(f"{source}: Missing job ID")
 
     identities = set()
 
@@ -182,43 +276,71 @@ def prepare_job(job, source):
 
     return {
         "source": source,
-        "job_id": get_id(job_id),
+        "job_id": job_id,
         "job": job,
         "company": company_name(company),
         "title": clean(title),
         "description": clean(description)[:3000],
-        "locations": {
-            clean(place) for place in locations if clean(place)
-        },
-        "identities": identities,
-        "source_posting_ids": posting_ids(job) if source == "headcount" else set()
+        "locations": sorted({
+            clean(item)
+            for item in locations
+            if clean(item)
+        }),
+        "identities": sorted(identities),
+        "source_posting_ids": sorted(
+            posting_ids(job)
+            if source == "headcount"
+            else set()
+        ),
     }
 
 
-# Load accepted jobs
+# Read accepted records from the four inspectors.
 def load_jobs():
     jobs = []
 
     print("\nACCEPTED JOBS")
-    print("=" * 45)
+    print("=" * 60)
 
     for source in SOURCES:
-        module = importlib.import_module("inspect_" + source)
-        inspector = None
+        module = importlib.import_module(
+            f"inspect_{source}"
+        )
 
-        for name in ("inspect", "inspect_" + source, "run_inspection"):
-            inspector = getattr(module, name, None)
+        inspector = getattr(module, "inspect", None)
 
-            if callable(inspector):
-                break
-
-        if inspector is None:
-            raise RuntimeError(f"Inspection function missing: {source}")
+        if not callable(inspector):
+            raise RuntimeError(
+                f"Inspection function missing: {source}"
+            )
 
         with redirect_stdout(StringIO()):
-            accepted, review = inspector()
+            result = inspector()
 
-        print(f"{source}: {len(accepted)} accepted, {len(review)} review")
+        if (
+            not isinstance(result, tuple)
+            or len(result) != 2
+        ):
+            raise ValueError(
+                f"{source}: Invalid inspection result"
+            )
+
+        accepted, review = result
+
+        if not isinstance(accepted, list):
+            raise ValueError(
+                f"{source}: Accepted jobs must be a list"
+            )
+
+        if not isinstance(review, list):
+            raise ValueError(
+                f"{source}: Review jobs must be a list"
+            )
+
+        print(
+            f"{source}: {len(accepted)} accepted, "
+            f"{len(review)} review"
+        )
 
         for job in accepted:
             jobs.append(prepare_job(job, source))
@@ -226,83 +348,160 @@ def load_jobs():
     return jobs
 
 
-# Load existing deduplicated jobs
-def load_previous_jobs():
-    if not OUTPUT_FILE.exists():
-        return [], 0
+def source_key(record):
+    source = record["source"]
+    job_id = record["job_id"]
 
-    with OUTPUT_FILE.open("r", encoding="utf-8") as file:
-        saved = json.load(file)
+    if source == "headcount":
+        return ("headcount", job_id)
 
-    if not isinstance(saved, list):
-        raise ValueError("Invalid saved JSON")
+    board = get_board(record["job"], source)
 
-    jobs = []
+    if not board:
+        raise ValueError(
+            f"Missing {source} board for job {job_id}"
+        )
 
-    for record in saved:
-        sources = record.get("source_records")
-
-        if sources:
-            for item in sources:
-                if item.get("source") not in SOURCES:
-                    raise ValueError("Invalid saved source")
-
-                jobs.append(
-                    prepare_job(item["job"], item["source"])
-                )
-        else:
-            if record.get("source") not in SOURCES:
-                raise ValueError("Invalid saved source")
-
-            jobs.append(
-                prepare_job(record["job"], record["source"])
-            )
-
-    return jobs, len(saved)
+    return (source, board, job_id.lower())
 
 
-# Combine old and new jobs
-def combine_jobs(previous, new):
+def record_sort_key(record):
+    return (
+        SOURCE_PRIORITY[record["source"]],
+        record["source"],
+        get_board(record["job"], record["source"]),
+        record["job_id"].lower(),
+    )
+
+
+def identity_keys(record):
+    keys = {("source",) + source_key(record)}
+
+    for identity in record["identities"]:
+        keys.add(("ats",) + tuple(identity))
+
+    # Exact source posting IDs can connect Headcount records.
+    # Require the same company and title as additional evidence.
+    if record["source"] == "headcount":
+        if record["company"] and record["title"]:
+            for source, posting_id in record["source_posting_ids"]:
+                keys.add((
+                    "posting",
+                    source,
+                    posting_id,
+                    record["company"],
+                    record["title"],
+                ))
+
+    return sorted(keys)
+
+
+# Remove repeated source records without dropping distinct sources.
+def combine_jobs(jobs):
     combined = {}
 
-    for job in previous + new:
-        key = (job["source"], job["job_id"])
+    for record in jobs:
+        key = source_key(record)
 
-        if not job["job_id"]:
-            raise ValueError("Job ID is missing")
+        if key in combined:
+            previous = combined[key]
 
-        if key in combined and job["source"] == "headcount":
-            old_postings = combined[key]["job"].get("postings") or []
-            new_postings = job["job"].get("postings") or []
-
-            postings = []
-            seen = set()
-
-            for posting in old_postings + new_postings:
-                if not isinstance(posting, dict):
-                    continue
-
-                posting_key = (
-                    get_id(posting.get("source")),
-                    get_id(posting.get("source_posting_id")),
-                    get_id(posting.get("posting_url")),
-                    get_id(posting.get("application_url"))
+            if previous["job"] != record["job"]:
+                raise ValueError(
+                    f"Conflicting records for source identity: {key}"
                 )
 
-                if posting_key not in seen:
-                    seen.add(posting_key)
-                    postings.append(posting)
+            continue
 
-            updated = dict(job["job"])
-            updated["postings"] = postings
-            job = prepare_job(updated, "headcount")
+        combined[key] = record
 
-        combined[key] = job
-
-    return list(combined.values())
+    return [
+        combined[key]
+        for key in sorted(combined)
+    ]
 
 
-# Deduplicate jobs
+def posting_sort_key(posting):
+    return (
+        get_id(posting.get("source")).lower(),
+        get_id(posting.get("source_posting_id")).lower(),
+        get_id(posting.get("posting_url")),
+        get_id(posting.get("application_url")),
+    )
+
+
+
+def collect_postings(records):
+    postings = {}
+    repeated = 0
+    different_versions = 0
+
+    for record in records:
+        if record["source"] != "headcount":
+            continue
+
+        raw_postings = get_value(
+            record["job"].get("postings")
+        ) or []
+
+        if not isinstance(raw_postings, list):
+            raise ValueError("Invalid Headcount postings list")
+
+        for posting in raw_postings:
+            if not isinstance(posting, dict):
+                raise ValueError("Invalid Headcount posting record")
+
+            key = posting_sort_key(posting)
+
+            if not any(key):
+                raise ValueError(
+                    "Headcount posting has no usable identity"
+                )
+
+            if key not in postings:
+                postings[key] = posting
+                continue
+
+            repeated += 1
+            previous = postings[key]
+
+            if previous == posting:
+                continue
+
+            different_versions += 1
+
+            # Prefer an explicitly listed posting.
+            def posting_rank(item):
+                status = str(
+                    get_value(item.get("posting_status")) or ""
+                ).strip().lower()
+
+                listed = int(status == "listed")
+
+                populated = sum(
+                    value not in (None, "", [], {})
+                    for value in item.values()
+                )
+
+                stable = json.dumps(
+                    item,
+                    sort_keys=True,
+                    ensure_ascii=False
+                )
+
+                return listed, populated, stable
+
+            if posting_rank(posting) > posting_rank(previous):
+                postings[key] = posting
+
+    return [
+        postings[key]
+        for key in sorted(postings)
+    ]
+
+
+
+# Match strong identities and build unique job groups.
 def deduplicate(jobs):
     parent = list(range(len(jobs)))
 
@@ -317,290 +516,194 @@ def deduplicate(jobs):
         first = find(first)
         second = find(second)
 
-        if first != second:
+        if first == second:
+            return
+
+        # Deterministic grouping.
+        if first < second:
             parent[second] = first
+        else:
+            parent[first] = second
 
     seen = {}
 
-    for index, job in enumerate(jobs):
-        keys = [("ats", identity) for identity in job["identities"]]
-
-        if job["job_id"]:
-            keys.append(("source", job["source"], job["job_id"]))
-
-        for key in keys:
+    for index, record in enumerate(jobs):
+        for key in identity_keys(record):
             if key in seen:
                 merge(index, seen[key])
             else:
                 seen[key] = index
 
-    # Headcount duplicate postings
-    seen_postings = {}
-
-    for index, job in enumerate(jobs):
-        if job["source"] != "headcount":
-            continue
-
-        if not job["company"] or not job["title"]:
-            continue
-
-        for source, posting_id in job["source_posting_ids"]:
-            key = (source, posting_id, job["company"], job["title"])
-
-            if key in seen_postings:
-                merge(index, seen_postings[key])
-            else:
-                seen_postings[key] = index
-
     groups = defaultdict(list)
 
-    for index, job in enumerate(jobs):
-        groups[find(index)].append(job)
+    for index, record in enumerate(jobs):
+        groups[find(index)].append(record)
 
     unique = []
     confirmed = []
 
     for group in groups.values():
+        group.sort(key=record_sort_key)
+
         if len(group) > 1:
             confirmed.append(group)
 
-        best = min(
-            group,
-            key=lambda job: (
-                job["source"] == "headcount",
-                -len(job["description"])
-            )
-        )
+        best = group[0]
+        postings = collect_postings(group)
 
         record = dict(best)
-
         record["sources"] = [
-            (job["source"], job["job_id"])
-            for job in group
+            (item["source"], item["job_id"])
+            for item in group
         ]
-
         record["source_records"] = group
+        record["all_source_postings"] = postings
 
-        # Keep all source postings
-        postings = []
-        seen_postings = set()
-
-        for original in group:
-            if original["source"] != "headcount":
-                continue
-
-            for posting in original["job"].get("postings") or []:
-                if not isinstance(posting, dict):
-                    continue
-
-                key = (
-                    get_id(posting.get("source")),
-                    get_id(posting.get("source_posting_id")),
-                    get_id(posting.get("posting_url")),
-                    get_id(posting.get("application_url"))
-                )
-
-                if key not in seen_postings:
-                    seen_postings.add(key)
-                    postings.append(posting)
-
-        if record["source"] == "headcount":
-            record["job"] = dict(record["job"])
+        # Preserve every original posting when Headcount is primary.
+        if best["source"] == "headcount" and postings:
+            record["job"] = dict(best["job"])
             record["job"]["postings"] = postings
 
-        record["all_source_postings"] = postings
         unique.append(record)
+
+    unique.sort(
+        key=lambda record: (
+            record_sort_key(record),
+            tuple(
+                (item["source"], item["job_id"])
+                for item in record["source_records"]
+            ),
+        )
+    )
+
+    confirmed.sort(
+        key=lambda group: record_sort_key(group[0])
+    )
 
     return unique, confirmed
 
 
-# Check possible duplicates
-def check_possible_duplicates(jobs):
-    title_words = defaultdict(list)
+# Validate all source identities before saving.
+def validate_results(original, unique):
+    original_keys = {
+        source_key(record)
+        for record in original
+    }
 
-    for index, job in enumerate(jobs):
-        words = {
-            word for word in job["title"].split()
-            if len(word) >= 4
-        }
+    output_keys = set()
+    output_identities = {}
 
-        for word in words:
-            title_words[word].append(index)
+    for record in unique:
+        sources = record.get("source_records")
 
-    compared = set()
-    matches = []
+        if not isinstance(sources, list) or not sources:
+            raise ValueError("Missing source records")
 
-    for indices in title_words.values():
-        for position, first_id in enumerate(indices):
-            for second_id in indices[position + 1:]:
-                pair = tuple(sorted((first_id, second_id)))
+        if len(record["sources"]) != len(sources):
+            raise ValueError("Source count mismatch")
 
-                if pair in compared:
-                    continue
+        for item in sources:
+            key = source_key(item)
 
-                compared.add(pair)
+            if key in output_keys:
+                raise ValueError(
+                    f"Source record appears in multiple jobs: {key}"
+                )
 
-                first = jobs[first_id]
-                second = jobs[second_id]
+            output_keys.add(key)
 
-                first_sources = {s for s, _ in first["sources"]}
-                second_sources = {s for s, _ in second["sources"]}
+        for item in sources:
+            for identity in identity_keys(item):
+                previous = output_identities.get(identity)
 
-                if first_sources == second_sources:
-                    continue
-
-                title_score = similar(first["title"], second["title"])
-
-                if title_score < 0.85:
-                    continue
-
-                company_score = similar(first["company"], second["company"])
-                same_location = bool(first["locations"] & second["locations"])
-
-                description_score = 0
-
-                if min(len(first["description"]), len(second["description"])) >= 250:
-                    description_score = similar(
-                        first["description"][:1500],
-                        second["description"][:1500]
+                if previous is not None and previous != record_sort_key(record):
+                    raise ValueError(
+                        f"Identity assigned to multiple jobs: {identity}"
                     )
 
-                if (
-                    (company_score >= 0.88 and (
-                        (title_score >= 0.94 and same_location)
-                        or description_score >= 0.88
-                    ))
-                    or (title_score >= 0.96 and description_score >= 0.96)
-                ):
-                    matches.append(pair)
+                output_identities[identity] = record_sort_key(record)
 
-    parent = list(range(len(jobs)))
+    if original_keys != output_keys:
+        missing = original_keys - output_keys
+        extra = output_keys - original_keys
 
-    def find(index):
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
+        raise ValueError(
+            f"Deduplication lost or added source records. "
+            f"Missing: {len(missing)}, Extra: {len(extra)}"
+        )
 
-        return index
+    if len(original_keys) != len(original):
+        raise ValueError("Repeated original source identities")
 
-    held = set()
-
-    for first, second in matches:
-        parent[find(second)] = find(first)
-        held.update((first, second))
-
-    groups = defaultdict(list)
-
-    for index in sorted(held):
-        groups[find(index)].append(jobs[index])
-
-    possible = list(groups.values())
-
-    ready = [
-        job for index, job in enumerate(jobs)
-        if index not in held
-    ]
-
-    return ready, possible
+    return True
 
 
-# Save JSON
+# Save only when the logical output has changed.
 def save_jobs(jobs):
-    def make_json(value):
-        if isinstance(value, dict):
-            return {
-                key: make_json(item)
-                for key, item in value.items()
-            }
-
-        if isinstance(value, (list, tuple, set)):
-            return [make_json(item) for item in value]
-
-        return value
-
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     temp_file = OUTPUT_FILE.with_suffix(".json.tmp")
 
     try:
-        with temp_file.open("w", encoding="utf-8") as file:
+        with temp_file.open("w", encoding="utf-8") as f:
             json.dump(
-                make_json(jobs),
-                file,
+                jobs,
+                f,
+                indent=2,
                 ensure_ascii=False,
-                indent=2
+                sort_keys=True
             )
+            f.write("\n")
+
+        if OUTPUT_FILE.exists():
+            with OUTPUT_FILE.open("r", encoding="utf-8") as previous:
+                with temp_file.open("r", encoding="utf-8") as current:
+                    while True:
+                        old_chunk = previous.read(65536)
+                        new_chunk = current.read(65536)
+
+                        if old_chunk != new_chunk:
+                            break
+
+                        if not new_chunk:
+                            return False
 
         os.replace(temp_file, OUTPUT_FILE)
+        return True
 
     finally:
         if temp_file.exists():
             temp_file.unlink()
 
-
-# Show duplicate records
-def show_duplicates(groups):
-    if not groups:
-        return
-
-    print("\nDUPLICATE RECORDS")
-    print("=" * 45)
-
-    for number, group in enumerate(groups, 1):
-        first = group[0]
-
-        print(f"\nGroup {number}")
-        print("Company:", first["company"])
-        print("Title:", first["title"])
-        print("Records:", len(group))
-
-        for job in group:
-            print(" ", job["source"], "|", job["job_id"])
-
-
-# Run deduplication
 def check_duplicates():
-    new_jobs = load_jobs()
-    previous_jobs, previous_count = load_previous_jobs()
+    incoming = load_jobs()
+    combined = combine_jobs(incoming)
 
-    combined = combine_jobs(previous_jobs, new_jobs)
     unique, confirmed = deduplicate(combined)
+    validate_results(combined, unique)
 
-    ready, possible = check_possible_duplicates(unique)
+    merged_count = len(combined) - len(unique)
 
-    if len(unique) != len(ready) + sum(len(group) for group in possible):
-        raise ValueError("Job count mismatch")
-
-    if possible:
-        print("\nPossible duplicates found. JSON not updated.")
-
-    else:
-        save_jobs(unique)
+    # Never overwrite the previous output until validation passes.
+    saved = save_jobs(unique)
 
     print("\nDEDUPLICATION RESULTS")
-    print("=" * 45)
-    print("Previously saved jobs:", previous_count)
-    print("Incoming jobs:", len(new_jobs))
-    print("Combined source jobs:", len(combined))
-    print("Duplicate groups:", len(confirmed))
-    print("Duplicate records merged:", len(combined) - len(unique))
-    print("Possible duplicate groups:", len(possible))
-    print("Final unique jobs:", len(unique))
-    print("Ready for transformation:", len(ready))
+    print("=" * 60)
+    print(f"Incoming accepted records: {len(incoming)}")
+    print(f"Distinct source records: {len(combined)}")
+    print(f"Confirmed duplicate groups: {len(confirmed)}")
+    print(f"Source records merged: {merged_count}")
+    print(f"Final unique jobs: {len(unique)}")
+    print(f"Ready for transformation: {len(unique)}")
+    print("Identity validation: PASSED")
+    print(f"Output changed: {'YES' if saved else 'NO'}")
+    print(f"Output file: {OUTPUT_FILE}")
 
-    show_duplicates(confirmed)
+    print("\nDEDUPLICATION COMPLETED")
+    print("=" * 60)
 
-    if possible:
-        print("\nJOBS NEEDING REVIEW")
-
-        for group in possible:
-            for job in group:
-                print(job["company"], "|", job["title"], "|", job["job_id"])
-
-    else:
-        print("\nSaved to:", OUTPUT_FILE)
-
-    return ready, possible
+    # Keep the original function's return structure.
+    return unique, []
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# API keys
+# API keys and database credentials
 .env
 .env.*
 !.env.example
@@ -12,12 +12,19 @@ __pycache__/
 venv/
 env/
 
-# Raw JSON data
-data/raw/
+# Generated data
+data/
+
+# Archived files
+archive/
 
 # Generated reports and cache
-data/availability/
 Data_Inspection/audit/
+job_titles_review.txt
+
+# Database backups
+*.dump
+*.backup
 
 # Temporary files
 *.log

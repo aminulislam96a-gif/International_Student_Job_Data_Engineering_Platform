@@ -1,0 +1,346 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="erd" name="ERD">
+    <mxGraphModel dx="1444" dy="1035" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1480" pageHeight="720" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="e0" edge="1" parent="1" source="company_dim" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;endArrow=ERzeroToMany;endFill=0;endSize=12;startArrow=ERmandOne;startFill=0;startSize=12;strokeColor=#222222;strokeWidth=1.5;exitX=1.0;exitY=0.47101449275362317;exitPerimeter=0;entryX=0.0;entryY=0.17123287671232876;entryPerimeter=0;" target="job_postings_fact">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="410" y="100" />
+              <mxPoint x="410" y="110" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="label0_0" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="1" vertex="1">
+          <mxGeometry height="20" width="44" x="333" y="76" as="geometry" />
+        </mxCell>
+        <mxCell id="label0_1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="N" vertex="1">
+          <mxGeometry height="20" width="44" x="448" y="86" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="job_postings_fact" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;endArrow=ERzeroToMany;endFill=0;endSize=12;startArrow=ERmandOne;startFill=0;startSize=12;strokeColor=#222222;strokeWidth=1.5;exitX=0.0;exitY=0.6735159817351598;exitPerimeter=0;entryX=1.0;entryY=0.39893617021276595;entryPerimeter=0;" target="job_source_postings">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="410" y="330" />
+              <mxPoint x="410" y="355" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="label1_0" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="1" vertex="1">
+          <mxGeometry height="20" width="44" x="448" y="306" as="geometry" />
+        </mxCell>
+        <mxCell id="label1_1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="N" vertex="1">
+          <mxGeometry height="20" width="44" x="333" y="331" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="job_postings_fact" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;endArrow=ERzeroToOne;endFill=0;endSize=12;startArrow=ERmandOne;startFill=0;startSize=12;strokeColor=#222222;strokeWidth=1.5;exitX=1.0;exitY=0.14840182648401826;exitPerimeter=0;entryX=0.0;entryY=0.3051643192488263;entryPerimeter=0;" target="job_authorization">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="label2_0" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="1" vertex="1">
+          <mxGeometry height="20" width="44" x="818" y="76" as="geometry" />
+        </mxCell>
+        <mxCell id="label2_1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="1" vertex="1">
+          <mxGeometry height="20" width="44" x="928" y="76" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="job_postings_fact" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;endArrow=ERzeroToMany;endFill=0;endSize=12;startArrow=ERmandOne;startFill=0;startSize=12;strokeColor=#222222;strokeWidth=1.5;exitX=1.0;exitY=0.7191780821917808;exitPerimeter=0;entryX=0.0;entryY=0.5113636363636364;entryPerimeter=0;" target="skills_job_dim">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="label3_0" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="1" vertex="1">
+          <mxGeometry height="20" width="44" x="818" y="326" as="geometry" />
+        </mxCell>
+        <mxCell id="label3_1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="N" vertex="1">
+          <mxGeometry height="20" width="44" x="928" y="326" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="skills_dim" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;endArrow=ERzeroToMany;endFill=0;endSize=12;startArrow=ERmandOne;startFill=0;startSize=12;strokeColor=#222222;strokeWidth=1.5;exitX=0.5;exitY=0.0;exitPerimeter=0;entryX=0.5;entryY=1.0;entryPerimeter=0;" target="skills_job_dim">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="label4_0" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="1" vertex="1">
+          <mxGeometry height="20" width="44" x="1119" y="459" as="geometry" />
+        </mxCell>
+        <mxCell id="label4_1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="N" vertex="1">
+          <mxGeometry height="20" width="44" x="1119" y="396" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="job_postings_fact" style="edgeStyle=segmentEdgeStyle;rounded=0;html=1;endArrow=ERzeroToMany;endFill=0;endSize=12;startArrow=ERmandOne;startFill=0;startSize=12;strokeColor=#222222;strokeWidth=1.5;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" target="job_identity_map">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="label5_0" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="1" vertex="1">
+          <mxGeometry height="20" width="44" x="664" y="476" as="geometry" />
+        </mxCell>
+        <mxCell id="label5_1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontStyle=1;" value="N" vertex="1">
+          <mxGeometry height="20" width="44" x="664" y="514" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="138" width="300" x="35" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim_body" parent="company_dim" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="138" width="300" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim_header" parent="company_dim" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="company_dim" vertex="1">
+          <mxGeometry height="38" width="300" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim_k0" parent="company_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim_f0" parent="company_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="company_id" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim_f1" parent="company_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="company_key" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim_f2" parent="company_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="company_name" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="88" as="geometry" />
+        </mxCell>
+        <mxCell id="company_dim_f3" parent="company_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="company_url" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="113" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="188" width="300" x="35" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_body" parent="job_source_postings" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="188" width="300" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_header" parent="job_source_postings" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="job_source_postings" vertex="1">
+          <mxGeometry height="38" width="300" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_k0" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_f0" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="posting_id" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_k1" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="FK" vertex="1">
+          <mxGeometry height="25" width="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_f1" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_id" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_f2" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="source" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="88" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_f3" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="source_board" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="113" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_f4" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="source_job_id" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="job_source_postings_f5" parent="job_source_postings" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="posting_url" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="163" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="438" width="330" x="490" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_body" parent="job_postings_fact" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="438" width="330" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_header" parent="job_postings_fact" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="job_postings_fact" vertex="1">
+          <mxGeometry height="38" width="330" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_k0" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f0" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_id" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_k1" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="FK" vertex="1">
+          <mxGeometry height="25" width="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f1" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="company_id" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f2" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_title" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="88" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f3" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_title_short" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="113" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f4" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_description" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f5" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_url" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="163" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f6" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_posted_date" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="188" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f7" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_locations" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="213" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f8" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="work_from_home" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="238" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f9" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="employment_type" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="263" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f10" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="salary_year_avg" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="288" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f11" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="salary_hour_avg" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="313" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f12" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_status" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="338" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f13" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="last_checked_at" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="363" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f14" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_first_seen_at" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="388" as="geometry" />
+        </mxCell>
+        <mxCell id="job_postings_fact_f15" parent="job_postings_fact" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_updated_at" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="413" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="213" width="330" x="970" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_body" parent="job_authorization" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="213" width="330" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_header" parent="job_authorization" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="job_authorization" vertex="1">
+          <mxGeometry height="38" width="330" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_k0" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK, FK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_f0" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_id" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_f1" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="opt_status" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_f2" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="cpt_status" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="88" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_f3" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="stem_opt_status" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="113" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_f4" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="h1b_sponsorship" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_f5" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="visa_sponsorship" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="163" as="geometry" />
+        </mxCell>
+        <mxCell id="job_authorization_f6" parent="job_authorization" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="employer_everify" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="188" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_job_dim" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="88" width="280" x="970" y="305" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_job_dim_body" parent="skills_job_dim" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="88" width="280" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_job_dim_header" parent="skills_job_dim" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="skills_job_dim" vertex="1">
+          <mxGeometry height="38" width="280" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_job_dim_k0" parent="skills_job_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK, FK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_job_dim_f0" parent="skills_job_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_id" vertex="1">
+          <mxGeometry height="25" width="204" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_job_dim_k1" parent="skills_job_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK, FK" vertex="1">
+          <mxGeometry height="25" width="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_job_dim_f1" parent="skills_job_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="skill_id" vertex="1">
+          <mxGeometry height="25" width="204" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="138" width="280" x="970" y="485" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim_body" parent="skills_dim" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="138" width="280" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim_header" parent="skills_dim" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="skills_dim" vertex="1">
+          <mxGeometry height="38" width="280" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim_k0" parent="skills_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim_f0" parent="skills_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="skill_id" vertex="1">
+          <mxGeometry height="25" width="204" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim_f1" parent="skills_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="skill_key" vertex="1">
+          <mxGeometry height="25" width="204" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim_f2" parent="skills_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="skill_name" vertex="1">
+          <mxGeometry height="25" width="204" x="76" y="88" as="geometry" />
+        </mxCell>
+        <mxCell id="skills_dim_f3" parent="skills_dim" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="skill_type" vertex="1">
+          <mxGeometry height="25" width="204" x="76" y="113" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="163" width="330" x="490" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_body" parent="job_identity_map" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="163" width="330" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_header" parent="job_identity_map" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="job_identity_map" vertex="1">
+          <mxGeometry height="38" width="330" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_k0" parent="job_identity_map" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_f0" parent="job_identity_map" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="identity_id" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_k1" parent="job_identity_map" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="FK" vertex="1">
+          <mxGeometry height="25" width="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_f1" parent="job_identity_map" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="job_id" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_f2" parent="job_identity_map" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="identity_type" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="88" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_f3" parent="job_identity_map" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="identity_value" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="113" as="geometry" />
+        </mxCell>
+        <mxCell id="job_identity_map_f4" parent="job_identity_map" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="created_at" vertex="1">
+          <mxGeometry height="25" width="254" x="76" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history" parent="1" style="group;html=1;container=1;collapsible=0;recursiveResize=0;" value="" vertex="1">
+          <mxGeometry height="213" width="300" x="35" y="485" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_body" parent="load_history" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#222222;strokeWidth=1.5;" value="" vertex="1">
+          <mxGeometry height="213" width="300" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_header" parent="load_history" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#222222;strokeWidth=1.5;fontFamily=Arial;fontSize=18;fontStyle=1;align=left;spacingLeft=10;" value="load_history" vertex="1">
+          <mxGeometry height="38" width="300" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_k0" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontStyle=1;spacingLeft=8;" value="PK" vertex="1">
+          <mxGeometry height="25" width="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_f0" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="load_id" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="38" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_f1" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="started_at" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="63" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_f2" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="finished_at" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="88" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_f3" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="status" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="113" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_f4" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="total_jobs" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_f5" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="table_counts" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="163" as="geometry" />
+        </mxCell>
+        <mxCell id="load_history_f6" parent="load_history" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;spacingLeft=2;" value="error_message" vertex="1">
+          <mxGeometry height="25" width="224" x="76" y="188" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;" value="PK = Primary key   FK = Foreign key&lt;br&gt;1 = One   N = Many&lt;br&gt;Circle = Optional; crow’s foot = Many" vertex="1">
+          <mxGeometry height="66" width="460" x="970" y="648" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
