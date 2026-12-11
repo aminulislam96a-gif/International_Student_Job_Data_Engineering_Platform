@@ -988,7 +988,230 @@ def load_sources(
     logger.info("Source postings: %s", dict(counts))
 
     return dict(counts)
+def update_historical_availability(
+    cursor,
+    identities,
+    tables,
+):
+    cache_file = (
+        ROOT
+        / "data"
+        / "processed"
+        / "job_availability.json"
+    )
 
+    if not cache_file.exists():
+        raise FileNotFoundError(cache_file)
+
+    with cache_file.open(encoding="utf-8") as file:
+        cache = json.load(file)
+
+    if not isinstance(cache, dict):
+        raise ValueError("Invalid availability cache")
+
+    counts = Counter()
+    current_ids = set()
+
+    for posting in tables["job_source_postings"]:
+        for key in identity_keys(posting):
+            if key in identities:
+                current_ids.add(identities[key])
+
+    for job in tables["job_postings_fact"]:
+        url = normalize_url(job.get("job_url"))
+
+        if url and ("url", url) in identities:
+            current_ids.add(identities[("url", url)])
+
+    cursor.execute("""
+        SELECT
+            job_id,
+            source,
+            source_board,
+            source_job_id,
+            posting_url
+        FROM job_source_postings
+    """)
+
+    database_postings = defaultdict(list)
+
+    for job_id, source, board, source_id, url in cursor.fetchall():
+
+        keys = set(identity_keys({
+            "source": source,
+            "source_board": board,
+            "source_job_id": source_id,
+            "posting_url": url,
+        }))
+
+        database_postings[job_id].append(keys)
+
+    candidates = defaultdict(list)
+    blocked = set()
+
+    for entry in cache.values():
+
+        if not isinstance(entry, dict):
+            continue
+
+        variants = entry.get("variants")
+
+        if not isinstance(variants, dict):
+            continue
+
+        for saved in variants.values():
+
+            if not isinstance(saved, dict):
+                continue
+
+            status = saved.get("fresh_status")
+
+            if status not in ("active", "closed"):
+                continue
+
+            checked = as_time(
+                saved.get("fresh_checked_at")
+            )
+
+            if checked is None:
+                continue
+
+            latest = as_time(
+                saved.get("last_checked_at")
+            )
+
+            if latest and checked < latest:
+                continue
+
+            keys = set()
+            owners = set()
+            unmatched = False
+
+            for posting in saved.get("postings", []):
+
+                if not isinstance(posting, dict):
+                    unmatched = True
+                    continue
+
+                posting_keys = set()
+
+                identity = posting.get("key") or []
+
+                if (
+                    len(identity) == 4
+                    and identity[0] == "ats"
+                ):
+                    posting_keys.add((
+                        "ats",
+                        f"{identity[1]}:"
+                        f"{identity[2]}:"
+                        f"{identity[3]}",
+                    ))
+
+                url = normalize_url(
+                    posting.get("url")
+                )
+
+                if url:
+                    posting_keys.add(("url", url))
+
+                matched = {
+                    identities[key]
+                    for key in posting_keys
+                    if key in identities
+                }
+
+                if not matched:
+                    unmatched = True
+
+                owners.update(matched)
+                keys.update(posting_keys)
+
+            if len(owners) > 1:
+                blocked.update(owners)
+                counts["identity_conflicts"] += 1
+                continue
+
+            if len(owners) != 1 or unmatched:
+                counts["unmatched_evidence"] += 1
+                continue
+
+            job_id = next(iter(owners))
+
+            if job_id in current_ids:
+                continue
+
+            existing = database_postings.get(
+                job_id, []
+            )
+
+            complete = bool(existing) and all(
+                posting_keys & keys
+                for posting_keys in existing
+            )
+
+            candidates[job_id].append((
+                checked,
+                status,
+                complete,
+            ))
+
+    for job_id, evidence in sorted(
+        candidates.items()
+    ):
+
+        if job_id in blocked:
+            counts["conflicting_jobs"] += 1
+            continue
+
+        newest = max(
+            item[0] for item in evidence
+        )
+
+        latest = [
+            item for item in evidence
+            if item[0] == newest
+        ]
+
+        statuses = {
+            item[1] for item in latest
+        }
+
+        if len(statuses) != 1:
+            counts["conflicting_status"] += 1
+            continue
+
+        status = next(iter(statuses))
+
+        if status == "closed" and not any(
+            item[2] for item in latest
+        ):
+            counts["incomplete_closure"] += 1
+            continue
+
+        cursor.execute("""
+            UPDATE job_postings_fact
+            SET
+                job_status = %s,
+                last_checked_at = %s
+            WHERE job_id = %s
+              AND (
+                  last_checked_at IS NULL
+                  OR last_checked_at < %s
+              )
+        """, (
+            status,
+            newest,
+            job_id,
+            newest,
+        ))
+
+        if cursor.rowcount:
+            counts[status] += cursor.rowcount
+        else:
+            counts["unchanged"] += 1
+
+    return dict(counts)
 
 def verify_database(cursor):
     checks = {
@@ -1035,6 +1258,53 @@ def verify_database(cursor):
 
     return total
 
+def workday_requisition(url):
+    if not url:
+        return None
+
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return None
+
+    allowed_hosts = {
+        "capitalone.wd12.myworkdayjobs.com",
+        "mars.wd3.myworkdayjobs.com",
+    }
+
+    if host not in allowed_hosts:
+        return None
+
+    if "/job/" not in parsed.path:
+        return None
+
+    match = re.search(
+        r"_(R\d+(?:-\d+)?)(?:/apply)?/?$",
+        parsed.path,
+        re.I,
+    )
+
+    if not match:
+        return None
+
+    return host, match.group(1).upper()
+
+
+def historical_requisitions(identities):
+    result = defaultdict(set)
+
+    for (kind, value), job_id in identities.items():
+
+        if kind != "url":
+            continue
+
+        requisition = workday_requisition(value)
+
+        if requisition:
+            result[job_id].add(requisition)
+
+    return result
 
 def reconcile_staging(cursor, tables, identities):
     jobs = {
@@ -1137,6 +1407,13 @@ def reconcile_staging(cursor, tables, identities):
     selected = {}
     reviews = Counter()
 
+    review_records = []
+    verified_candidates = []
+
+    requisitions = historical_requisitions(
+        identities
+    )
+
     for group in groups.values():
         group.sort()
 
@@ -1199,6 +1476,57 @@ def reconcile_staging(cursor, tables, identities):
 
         if reason:
             reviews[reason] += len(group)
+
+            requisitions_by_id = {
+                job_id: requisitions.get(job_id, set())
+                for job_id in historical_ids
+            }
+
+            all_requisitions = set()
+
+            for values in requisitions_by_id.values():
+                all_requisitions.update(values)
+
+            verified = (
+                len(historical_ids) > 1
+                and len(companies) == 1
+                and len(all_requisitions) == 1
+                and all(
+                    len(values) == 1
+                    for values in requisitions_by_id.values()
+                )
+            )
+
+            details = {
+                "reason": reason,
+                "incoming_jobs": sorted(group),
+                "historical_job_ids": sorted(historical_ids),
+                "companies": sorted(companies),
+                "titles": titles,
+                "verified_requisition": verified,
+                "requisitions": {
+                    str(job_id): sorted(values)
+                    for job_id, values
+                    in requisitions_by_id.items()
+                },
+            }
+
+            review_records.append(details)
+
+            if verified:
+                verified_candidates.append(details)
+
+            logger.warning(
+                "Reconciliation review | "
+                "reason=%s | incoming=%s | "
+                "historical_ids=%s | "
+                "verified_requisition=%s",
+                reason,
+                group,
+                sorted(historical_ids),
+                verified,
+            )
+
             continue
 
         def rank(key):
@@ -1340,11 +1668,55 @@ def reconcile_staging(cursor, tables, identities):
         if row["skill_key"] in skills_used
     ]
 
+    review_file = (
+        ROOT
+        / "data"
+        / "processed"
+        / "historical_identity_review.json"
+    )
+
+    review_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    temporary_file = review_file.with_suffix(".tmp")
+
+    with temporary_file.open(
+        "w",
+        encoding="utf-8",
+    ) as file:
+
+        json.dump(
+            {
+                "total_review_records": sum(
+                    reviews.values()
+                ),
+                "verified_candidates": verified_candidates,
+                "unresolved_records": review_records,
+            },
+            file,
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    os.replace(
+        temporary_file,
+        review_file,
+    )
+
     summary = {
         "incoming": len(jobs),
         "selected": len(selected),
         "merged": len(chosen) - len(selected),
         "review": dict(reviews),
+        "verified_historical_groups": len(
+            verified_candidates
+        ),
+        "verified_historical_records": sum(
+            len(item["incoming_jobs"])
+            for item in verified_candidates
+        ),
     }
 
     return output, summary
@@ -1480,349 +1852,9 @@ def main(dry_run=False):
 
         connection.rollback()
         
+        tables, review = transformer.main()
 
-        with JOBS_FILE.open(encoding="utf-8") as file:
-            raw_jobs = json.load(file)
-
-        if not isinstance(raw_jobs, list):
-            raise ValueError("Expected a JSON list")
-
-        with redirect_stdout(io.StringIO()):
-            transformer.test_examples()
-            transformer.test_known_statements()
-
-        historical = transformer.load_reference(
-            transformer.HISTORY_FILE,
-            "job_title",
-            "proposed_job_title_short",
-            "mapping_status",
-        )
-
-        aliases = transformer.load_reference(
-            transformer.ALIAS_FILE,
-            "alias",
-            "occupation",
-        )
-
-        title_rows = transformer.transform_job_titles(
-            raw_jobs,
-            historical,
-            aliases,
-        )
-
-        transformer.validate_titles(
-            raw_jobs,
-            title_rows,
-        )
-
-        valid_pairs = [
-            (job, title)
-            for job, title in zip(raw_jobs, title_rows)
-            if not title["_not_job_listing"]
-        ]
-
-        original_jobs = [
-            job for job, _ in valid_pairs
-        ]
-
-        valid_titles = [
-            title for _, title in valid_pairs
-        ]
-
-        transformed = transformer.transform_jobs(
-            original_jobs,
-            valid_titles,
-        )
-
-        transformer.validate_jobs(
-            original_jobs,
-            transformed,
-        )
-
-        tables, review = (
-            transformer.prepare_database_tables(
-                original_jobs,
-                transformed,
-            )
-        )
-
-        
-        # Final USA and international-student selection audit.
-        selected_keys = {
-            job["job_record_key"]
-            for job in tables["job_postings_fact"]
-        }
-
-        audit = Counter()
-        authorization_counts = {
-            field: Counter()
-            for field in (
-                "opt_status",
-                "cpt_status",
-                "stem_opt_status",
-                "h1b_sponsorship",
-                "visa_sponsorship",
-            )
-        }
-
-        problems = []
-        location_review = []
-
-        for original, row in zip(original_jobs, transformed):
-            key = row["job_record_key"]
-
-            if key not in selected_keys:
-                continue
-
-            audit["selected_checked"] += 1
-
-            locations = row.get("job_locations") or []
-            location_status = row.get("location_status")
-
-            audit[f"location_{location_status}"] += 1
-
-            # Validate the cleaned U.S. locations.
-            valid_locations = bool(locations)
-
-            for location in locations:
-                if not isinstance(location, str):
-                    valid_locations = False
-                    break
-
-                if location == "United States":
-                    continue
-
-                if transformer.state_code(location):
-                    continue
-
-                if "," in location:
-                    region = location.rsplit(",", 1)[-1].strip()
-
-                    if transformer.state_code(region):
-                        continue
-
-                valid_locations = False
-                break
-
-            if not valid_locations:
-                audit["invalid_us_location"] += 1
-                problems.append((
-                    key,
-                    "invalid_cleaned_location",
-                    locations,
-                ))
-
-            # Inspect independent canonical source-country evidence.
-            countries = set()
-            raw_locations = (
-                (original.get("job") or {}).get("locations")
-                or []
-            )
-
-            if isinstance(raw_locations, list):
-                for item in raw_locations:
-                    if not isinstance(item, dict):
-                        continue
-
-                    if item.get("state") != "known":
-                        continue
-
-                    value = item.get("value")
-
-                    if not isinstance(value, dict):
-                        continue
-
-                    country = str(
-                        value.get("country") or ""
-                    ).strip().casefold()
-
-                    if country:
-                        countries.add(country)
-
-            us_countries = {
-                str(country).casefold()
-                for country in transformer.US_COUNTRIES
-            }
-
-            has_us_country = bool(countries & us_countries)
-            has_foreign_country = bool(countries - us_countries)
-
-            if not countries:
-                audit["no_explicit_canonical_country"] += 1
-
-                if len(location_review) < 10:
-                    location_review.append((
-                        key,
-                        "country_not_specified",
-                        locations,
-                    ))
-
-            elif has_us_country and has_foreign_country:
-                audit["mixed_canonical_countries"] += 1
-
-                if len(location_review) < 10:
-                    location_review.append((
-                        key,
-                        "mixed_countries",
-                        sorted(countries),
-                    ))
-
-            elif has_foreign_country:
-                audit["foreign_canonical_country"] += 1
-
-                # Check for separate U.S. ATS-location evidence.
-                ats_locations = transformer.clean_ats_locations(
-                    original
-                )
-
-                if not ats_locations:
-                    audit["foreign_without_us_ats_evidence"] += 1
-                    problems.append((
-                        key,
-                        "foreign_canonical_no_us_ats",
-                        sorted(countries),
-                    ))
-
-                elif len(location_review) < 10:
-                    location_review.append((
-                        key,
-                        "foreign_canonical_with_us_ats",
-                        {
-                            "countries": sorted(countries),
-                            "ats_locations": ats_locations,
-                        },
-                    ))
-
-            # Recheck the final selection decision.
-            decision, reason = transformer.classify_opportunity(
-                original,
-                row,
-            )
-
-            audit[f"selection_{decision}"] += 1
-
-            if decision != "keep":
-                problems.append((
-                    key,
-                    "selection_mismatch",
-                    reason,
-                ))
-
-            eligibility = row.get("eligibility_status")
-            audit[f"eligibility_{eligibility}"] += 1
-
-            if eligibility != "keep":
-                problems.append((
-                    key,
-                    "eligibility_mismatch",
-                    eligibility,
-                ))
-
-            # Read the actual authorization classification fields.
-            for field, counts in authorization_counts.items():
-                value = row.get(field, "missing")
-                counts[str(value)] += 1
-
-            program_fields = (
-                "opt_status",
-                "cpt_status",
-                "stem_opt_status",
-            )
-
-            if all(
-                row.get(field) == "unknown"
-                for field in program_fields
-            ):
-                audit["all_student_programs_unknown"] += 1
-
-            if any(
-                row.get(field) == "accepted"
-                for field in program_fields
-            ):
-                audit["student_program_explicitly_accepted"] += 1
-
-            if any(
-                row.get(field) == "not_accepted"
-                for field in program_fields
-            ):
-                audit["student_program_rejection_detected"] += 1
-
-            if row.get("eligibility_reasons"):
-                audit["selected_with_restriction_reasons"] += 1
-
-                problems.append((
-                    key,
-                    "eligibility_reasons_present",
-                    row["eligibility_reasons"],
-                ))
-
-        print("\n" + "=" * 55)
-        print("FINAL USA AND AUTHORIZATION INSPECTION")
-        print("=" * 55)
-
-        print("\nUSA LOCATION")
-        for name in (
-            "selected_checked",
-            "location_canonical",
-            "location_ats_recovered",
-            "no_explicit_canonical_country",
-            "mixed_canonical_countries",
-            "foreign_canonical_country",
-            "foreign_without_us_ats_evidence",
-            "invalid_us_location",
-        ):
-            print(f"{name}: {audit[name]}")
-
-        print("\nINTERNATIONAL STUDENT ELIGIBILITY")
-        for name in (
-            "eligibility_keep",
-            "eligibility_review",
-            "eligibility_exclude",
-            "selection_keep",
-            "selection_review",
-            "selection_exclude",
-            "all_student_programs_unknown",
-            "student_program_explicitly_accepted",
-            "student_program_rejection_detected",
-            "selected_with_restriction_reasons",
-        ):
-            print(f"{name}: {audit[name]}")
-
-        print("\nAUTHORIZATION FIELD DISTRIBUTIONS")
-        for field, counts in authorization_counts.items():
-            print(f"{field}: {dict(sorted(counts.items()))}")
-
-        print("\nLOCATION EXAMPLES NEEDING VERIFICATION")
-        for item in location_review[:10]:
-            print(item)
-
-        print("\nSELECTION VIOLATIONS")
-        print("Total findings:", len(problems))
-
-        for item in problems[:10]:
-            print(item)
-
-        critical = (
-            audit["invalid_us_location"]
-            + audit["foreign_without_us_ats_evidence"]
-            + audit["selection_review"]
-            + audit["selection_exclude"]
-            + audit["eligibility_review"]
-            + audit["eligibility_exclude"]
-            + audit["selected_with_restriction_reasons"]
-        )
-
-        if critical:
-            raise ValueError(
-                f"Final inspection failed: {critical} critical findings"
-            )
-
-        print("\nINSPECTION PASSED - no critical findings")
-        print("Source-location uncertainties remain for review.")
-
-        
-
-        if original_jobs and not tables["job_postings_fact"]:
+        if not tables["job_postings_fact"]:
             raise RuntimeError(
                 "No eligible jobs reached staging"
             )
@@ -1902,6 +1934,14 @@ def main(dry_run=False):
             finally:
                 logger.setLevel(previous_log_level)
 
+            historical_availability = (
+                update_historical_availability(
+                    cursor,
+                    identities,
+                    tables,
+                )
+            )
+
             total = verify_database(cursor)
 
             final_counts = get_table_counts(cursor)
@@ -1911,6 +1951,9 @@ def main(dry_run=False):
                 "reconciliation": reconciliation,
                 "jobs": counts,
                 "record_errors": failures,
+                "historical_availability": (
+                    historical_availability
+                ),
                 "companies_inserted": companies_added,
                 "skills_inserted": skills_added,
                 "previous_counts": previous_counts,
@@ -2052,6 +2095,18 @@ def run_database_report(dry_run=False):
     print(f"{'New jobs inserted':<35}{jobs.get('inserted', 0):>10,}")
     print(f"{'Existing jobs updated':<35}{jobs.get('updated', 0):>10,}")
     print(f"{'Existing jobs unchanged':<35}{jobs.get('skipped', 0):>10,}")
+    
+    historical = summary.get(
+        "historical_availability", {}
+    )
+
+    print("\nHISTORICAL AVAILABILITY")
+    print("-" * 66)
+
+    print(f"{'Historical active confirmations':<40}{historical.get('active', 0):>10,}")
+    print(f"{'Historical closed confirmations':<40}{historical.get('closed', 0):>10,}")
+    print(f"{'Historical statuses unchanged':<40}{historical.get('unchanged', 0):>10,}")
+    print(f"{'Incomplete closure evidence':<40}{historical.get('incomplete_closure', 0):>10,}")
 
 
 
