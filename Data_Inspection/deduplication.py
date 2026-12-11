@@ -8,6 +8,7 @@ from collections import defaultdict
 from contextlib import redirect_stdout
 from html import unescape
 from io import StringIO
+from urllib.parse import urlsplit
 from urllib.parse import urlparse
 
 
@@ -166,16 +167,42 @@ def posting_ids(job):
     ids = set()
 
     for posting in get_value(job.get("postings")) or []:
+
         if not isinstance(posting, dict):
             continue
 
-        source = get_id(posting.get("source")).lower()
-        posting_id = get_id(
-            posting.get("source_posting_id")
+        source = get_id(
+            posting.get("source")
         ).lower()
 
-        if source and posting_id:
-            ids.add((source, posting_id))
+        posting_id = get_id(
+            posting.get("source_posting_id")
+        )
+
+        board = get_id(
+            posting.get("source_board")
+        ).lower()
+
+        url = get_id(
+            posting.get("posting_url")
+        ) or get_id(
+            posting.get("application_url")
+        )
+
+        if not board and url:
+            try:
+                board = (
+                    urlsplit(url).hostname or ""
+                ).lower()
+            except ValueError:
+                continue
+
+        if source and board and posting_id:
+            ids.add((
+                source,
+                board,
+                posting_id,
+            ))
 
     return ids
 
@@ -299,8 +326,9 @@ def prepare_job(job, source):
 def load_jobs():
     jobs = []
 
-    print("\nACCEPTED JOBS")
+    print("\nDEDUPLICATION SUMMARY")
     print("=" * 60)
+    print("SOURCE RECORDS")
 
     for source in SOURCES:
         module = importlib.import_module(
@@ -336,10 +364,9 @@ def load_jobs():
             raise ValueError(
                 f"{source}: Review jobs must be a list"
             )
-
         print(
-            f"{source}: {len(accepted)} accepted, "
-            f"{len(review)} review"
+            f"{source.capitalize() + ':':<38} "
+            f"{len(accepted):,}"
         )
 
         for job in accepted:
@@ -375,22 +402,28 @@ def record_sort_key(record):
 
 
 def identity_keys(record):
-    keys = {("source",) + source_key(record)}
+    keys = {
+        ("source",) + source_key(record)
+    }
 
     for identity in record["identities"]:
-        keys.add(("ats",) + tuple(identity))
+        keys.add(
+            ("ats",) + tuple(identity)
+        )
 
-    # Exact source posting IDs can connect Headcount records.
-    # Require the same company and title as additional evidence.
     if record["source"] == "headcount":
-        if record["company"] and record["title"]:
-            for source, posting_id in record["source_posting_ids"]:
+
+        for source, board, posting_id in posting_ids(
+            record["job"]
+        ):
+
+            if record["company"]:
                 keys.add((
                     "posting",
                     source,
+                    board,
                     posting_id,
                     record["company"],
-                    record["title"],
                 ))
 
     return sorted(keys)
@@ -687,19 +720,27 @@ def check_duplicates():
     # Never overwrite the previous output until validation passes.
     saved = save_jobs(unique)
 
+    def metric(name, value):
+        if isinstance(value, int):
+            value = f"{value:,}"
+
+        print(f"{name:<38} {value}")
+
     print("\nDEDUPLICATION RESULTS")
     print("=" * 60)
-    print(f"Incoming accepted records: {len(incoming)}")
-    print(f"Distinct source records: {len(combined)}")
-    print(f"Confirmed duplicate groups: {len(confirmed)}")
-    print(f"Source records merged: {merged_count}")
-    print(f"Final unique jobs: {len(unique)}")
-    print(f"Ready for transformation: {len(unique)}")
-    print("Identity validation: PASSED")
-    print(f"Output changed: {'YES' if saved else 'NO'}")
-    print(f"Output file: {OUTPUT_FILE}")
 
-    print("\nDEDUPLICATION COMPLETED")
+    metric("Total input records:", len(incoming))
+    metric("Duplicate groups:", len(confirmed))
+    metric("Duplicate records merged:", merged_count)
+    metric("Final unique jobs:", len(unique))
+
+    print("\nFINAL SUMMARY")
+    print("=" * 60)
+
+    metric("Identity validation:", "PASSED")
+    metric("Output updated:", "YES" if saved else "NO")
+    metric("Ready for availability:", "YES")
+
     print("=" * 60)
 
     # Keep the original function's return structure.
