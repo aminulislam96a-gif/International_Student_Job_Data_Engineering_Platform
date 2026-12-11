@@ -999,7 +999,7 @@ def classify_job(record):
         )
 
         if pre and not broad:
-            result["opt_status"] = "review"
+            result["opt_status"] = "unknown"
 
     if len(everify) == 1:
         result["employer_everify"] = next(
@@ -1124,7 +1124,7 @@ def test_known_statements():
         ),
         (
             "CPT & Pre-OPT candidates invited to apply.",
-            "opt_status", "review"
+            "opt_status", "unknown"
         ),
         (
             "We will sponsor H-1B applicants.",
