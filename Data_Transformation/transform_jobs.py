@@ -1850,6 +1850,48 @@ def load_availability():
 
     return data
 
+def availability_record_key(record):
+    source = str(record["source"]).lower()
+    job_id = str(record["job_id"])
+    board = ""
+
+    if source != "headcount":
+        for identity in record.get("identities", []):
+            if (
+                len(identity) == 3
+                and identity[0] == source
+            ):
+                board = str(identity[1]).lower()
+                break
+
+    return json.dumps(
+        [source, board, job_id],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def find_saved_availability(record, cache):
+    entry = cache.get(
+        str(record["job_id"]), {}
+    )
+
+    if not isinstance(entry, dict):
+        return {}
+
+    variants = entry.get("variants")
+
+    if isinstance(variants, dict):
+        saved = variants.get(
+            availability_record_key(record), {}
+        )
+
+        if isinstance(saved, dict):
+            return saved
+
+        return {}
+
+    return {}
 
 def add_saved_availability(jobs, cache=None):
     if cache is None:
@@ -1918,15 +1960,33 @@ def transform_jobs(raw_jobs, title_rows):
         salary_year, salary_hour = clean_salary(record)
         job_url = get_job_url(record)
 
-        saved = availability.get(str(job_record_key), {})
+        saved = find_saved_availability(
+            record,
+            availability,
+        )
 
-        if not isinstance(saved, dict):
-            saved = {}
-
-        saved_url = clean_job_url(saved.get("job_url"))
+        saved_url = clean_job_url(
+            saved.get("job_url")
+        )
 
         if saved_url:
             job_url = saved_url
+
+        job_status = saved.get(
+            "job_status", "unknown"
+        )
+
+        if job_status not in (
+            "active", "closed", "unknown"
+        ):
+            job_status = "unknown"
+
+        last_checked_at = clean_date(
+            saved.get("last_checked_at")
+        )
+
+        if not last_checked_at:
+            job_status = "unknown"
 
         skills = extract_skills(
             get_skills_description(record)
@@ -1940,6 +2000,9 @@ def transform_jobs(raw_jobs, title_rows):
             "company_url": get_company_url(record),
             "job_description": clean_job_description(record),
             "job_url": job_url,
+            "job_status": job_status,
+            "last_checked_at": last_checked_at,
+            "_availability_matched": bool(saved),
             "job_posted_date": clean_job_posted_date(
                 record,
                 job_url,
@@ -1958,10 +2021,7 @@ def transform_jobs(raw_jobs, title_rows):
         row.update(classify_job(record))
         transformed.append(row)
 
-    return add_saved_availability(
-        transformed,
-        availability,
-    )
+    return transformed
 
 
 # Original source posting identities
@@ -2232,6 +2292,10 @@ def validate_jobs(original, transformed):
 
 
 def classify_opportunity(record, row):
+
+    if not row.get("job_description"):
+        return "review", "missing_job_description"
+
     locations = row.get("job_locations") or []
     location_status = row.get("location_status")
 
@@ -2301,7 +2365,11 @@ def classify_opportunity(record, row):
     return "keep", None
 
 
-def select_opportunities(original, transformed):
+def select_opportunities(
+    original,
+    transformed,
+    report=None,
+):
     if len(original) != len(transformed):
         raise ValueError(
             "Source and transformation count mismatch"
@@ -2338,22 +2406,19 @@ def select_opportunities(original, transformed):
     ):
         raise ValueError("Job selection count mismatch")
 
-    print("\nJOB SELECTION SUMMARY")
-    print("Input:", len(original))
-    print("Keep:", counts["keep"])
-    print("Exclude:", counts["exclude"])
-    print("Review:", counts["review"])
-
-    for reason in sorted(counts):
-        if reason not in ("keep", "exclude", "review"):
-            print(f"{reason}: {counts[reason]}")
+    if report is not None:
+        report["selection"] = dict(counts)
 
     return selected_original, selected_rows
 
 
 
 # Prepare records without creating permanent IDs
-def prepare_database_tables(original, transformed):
+def prepare_database_tables(
+    original,
+    transformed,
+    report=None,
+):
     if len(original) != len(transformed):
         raise ValueError(
             "Source and transformation count mismatch"
@@ -2362,6 +2427,7 @@ def prepare_database_tables(original, transformed):
     original, transformed = select_opportunities(
         original,
         transformed,
+        report,
     )
 
     tables = {
@@ -2673,17 +2739,24 @@ def validate_database_tables(
             f"Conflicting source identities: {len(conflicts)}"
         )
 
-    print("\nDatabase table validation completed.")
-    print("Jobs:", len(job_key_set))
-    print("Duplicate source identities:", duplicates)
-    print("Identity conflicts:", len(conflicts))
-    print("Missing source identities:", len(missing))
+    return {
+        "duplicate_source_identities": duplicates,
+        "identity_conflicts": len(conflicts),
+        "missing_source_identities": len(missing),
+    }
 
 
 
 # Final summary
 
-def show_summary(tables, transformed, excluded, review):
+def show_summary(
+    tables,
+    transformed,
+    excluded,
+    review,
+    report,
+    validation,
+):
     staged_keys = {
         row["job_record_key"]
         for row in tables["job_postings_fact"]
@@ -2694,95 +2767,316 @@ def show_summary(tables, transformed, excluded, review):
         if row["job_record_key"] in staged_keys
     ]
 
-    print("\nTRANSFORMATION SUMMARY")
-    print("=" * 45)
+    selection = report.get("selection", {})
 
-    print("Input jobs:", len(transformed) + excluded)
-    print("Cleaned jobs:", len(transformed))
-    print("Non-job listings:", excluded)
-    print("Selected for staging:", len(selected))
+    def section(name):
+        print(f"\n{name}")
+        print("=" * 60)
 
-    print("\nPREPARED DATASETS")
-    for name, rows in tables.items():
-        print(f"{name}: {len(rows):,} rows")
+    def metric(name, value):
+        if isinstance(value, int):
+            value = f"{value:,}"
 
-    print("\nSTAGED EMPLOYMENT TYPE")
+        print(f"{name:<38} {value}")
+
+    availability_counts = Counter(
+        row["job_status"]
+        for row in selected
+    )
+
     employment_counts = Counter(
         row["employment_type"]
         for row in selected
     )
 
-    for key in (
-        "full_time", "part_time", "contract",
-        "internship", "temporary", "unknown"
-    ):
-        print(f"{key}: {employment_counts[key]:,}")
-
-    print("\nSTAGED JOB AVAILABILITY")
-    status_counts = Counter(
-        row["job_status"]
+    missing_matches = sum(
+        not row.get("_availability_matched", False)
         for row in selected
     )
 
-    for key in ("active", "closed", "unknown"):
-        print(f"{key}: {status_counts[key]:,}")
+    total_missing_matches = sum(
+        not row.get("_availability_matched", False)
+        for row in transformed
+    )
 
-    print("\nSTAGED WORK AUTHORIZATION")
+    job_keys = [
+        row["job_record_key"]
+        for row in transformed
+    ]
+
+    duplicate_jobs = (
+        len(job_keys) - len(set(job_keys))
+    )
+
+    missing_descriptions = sum(
+        not row.get("job_description")
+        for row in selected
+    )
+
+    unverified_locations = sum(
+        row["location_status"] == "unverified"
+        for row in selected
+    )
+
+    total_missing_descriptions = sum(
+        not row.get("job_description")
+        for row in transformed
+    )
+
+    total_unverified_locations = sum(
+        row["location_status"] == "unverified"
+        for row in transformed
+    )
+
+    identity_conflicts = validation[
+        "identity_conflicts"
+    ]
+
+    duplicate_source_identities = validation[
+        "duplicate_source_identities"
+    ]
+
+    missing_source_identities = validation[
+        "missing_source_identities"
+    ]
+
+    section("TRANSFORMATION SUMMARY")
+
+    failures = report.get("transformation_failures", 0)
+
+    metric("Input jobs:", len(transformed) + excluded + failures)
+    metric("Successfully transformed:", len(transformed))
+    metric("Non-job listings:", excluded)
+    metric("Transformation failures:", failures)
+
+    for reason, count in sorted(
+        report.get("failure_reasons", {}).items()
+    ):
+        metric("  " + reason + ":", count)
+
+    section("JOB SELECTION")
+
+    metric("Accepted:", selection.get("keep", 0))
+    metric("Excluded:", selection.get("exclude", 0))
+    metric("Under review:", selection.get("review", 0))
+
+    section("SELECTION REASONS")
+
+    reasons = {
+        key: value
+        for key, value in selection.items()
+        if key not in ("keep", "exclude", "review")
+    }
+
+    if reasons:
+        for reason, count in sorted(reasons.items()):
+            label = reason.replace("_", " ").capitalize()
+            metric(label + ":", count)
+    else:
+        print("No exclusion or review reasons.")
+
+    section("JOB AVAILABILITY - STAGED")
+
+    for status in ("active", "closed", "unknown"):
+        metric(
+            status.capitalize() + ":",
+            availability_counts[status],
+        )
+
+    metric(
+        "Missing availability matches:",
+        missing_matches,
+    )
+
+    metric(
+        "Missing matches before filtering:",
+        total_missing_matches,
+    )
+
+    section("EMPLOYMENT TYPE - STAGED")
+
+    for employment_type in (
+        "full_time",
+        "part_time",
+        "contract",
+        "internship",
+        "temporary",
+        "unknown",
+    ):
+        label = employment_type.replace("_", " ").capitalize()
+
+        metric(
+            label + ":",
+            employment_counts[employment_type],
+        )
+
+    section("WORK AUTHORIZATION - STAGED")
 
     for field in AUTH_FIELDS + ("employer_everify",):
+
         counts = Counter(
             str(row[field])
             for row in selected
         )
-        print(field, dict(sorted(counts.items())))
 
-    print("\nDATA QUALITY - BEFORE FILTERING")
+        print(f"\n{field.replace('_', ' ').upper()}")
 
-    print(
-        "Unverified geographic locations:",
-        sum(
-            row["location_status"] == "unverified"
-            for row in transformed
-        ),
+        for status, count in sorted(counts.items()):
+            metric(
+                "  " + status.replace("_", " ").capitalize() + ":",
+                count,
+            )
+
+    section("DATA QUALITY - BEFORE FILTERING")
+
+    metric(
+        "Duplicate job identifiers:",
+        duplicate_jobs,
     )
 
-    print(
+    metric(
         "Missing descriptions:",
-        sum(
-            row["job_description"] is None
-            for row in transformed
-        ),
+        total_missing_descriptions,
     )
 
-    print("\nDATA QUALITY - STAGED JOBS")
-
-    print(
-        "Unverified geographic locations:",
-        sum(
-            row["location_status"] == "unverified"
-            for row in selected
-        ),
+    metric(
+        "Unverified locations:",
+        total_unverified_locations,
     )
 
-    print(
+    section("DATA QUALITY - STAGED")
+
+    metric(
+        "Duplicate source identities:",
+        duplicate_source_identities,
+    )
+
+    metric(
+        "Identity conflicts:",
+        identity_conflicts,
+    )
+
+    metric(
+        "Missing source identities:",
+        missing_source_identities,
+    )
+
+    metric(
         "Missing descriptions:",
-        sum(
-            row["job_description"] is None
-            for row in selected
-        ),
+        missing_descriptions,
     )
 
-    issues = (
-        len(review["jobs_without_source_identity"])
-        + len(review["jobs_with_source_conflicts"])
+    metric(
+        "Unverified locations:",
+        unverified_locations,
     )
 
-    print("\nDATA REVIEW")
-    print("Source identity issues:", issues)
+    section("PREPARED DATABASE TABLES")
 
-    if issues == 0:
-        print("VALIDATION PASSED")
+    for name, rows in tables.items():
+        metric(name + ":", len(rows))
 
+    validation_passed = all(
+        value == 0
+        for value in (
+            duplicate_jobs,
+            duplicate_source_identities,
+            identity_conflicts,
+            missing_source_identities,
+        )
+    )
+
+    ready = (
+        validation_passed
+        and len(selected) > 0
+        and missing_matches == 0
+        and missing_descriptions == 0
+        and unverified_locations == 0
+    )
+
+    section("FINAL SUMMARY")
+
+    metric(
+        "Total jobs ready to load:",
+        len(selected) if ready else 0,
+    )
+
+    metric(
+        "Validation:",
+        "PASSED" if validation_passed else "REVIEW REQUIRED",
+    )
+
+    metric(
+        "Ready for PostgreSQL:",
+        "YES" if ready else "NO",
+    )
+
+    print("=" * 60)
+def validate_and_quarantine(original, transformed):
+    if len(original) != len(transformed):
+        raise ValueError("Job count mismatch")
+
+    ids = [
+        row["job_record_key"]
+        for row in transformed
+    ]
+
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate job identifiers")
+
+    accepted_original = []
+    accepted_transformed = []
+    rejected = []
+
+    for record, row in zip(original, transformed):
+
+        try:
+            validate_jobs([record], [row])
+
+        except ValueError as error:
+            rejected.append({
+                "source": record.get("source"),
+                "job_record_key": row.get("job_record_key"),
+                "job_title": row.get("job_title"),
+                "reason": str(error),
+                "record": record,
+            })
+
+            continue
+
+        accepted_original.append(record)
+        accepted_transformed.append(row)
+
+    review_file = (
+        ROOT
+        / "data/processed/transformation_review.json"
+    )
+
+    review_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    temp_file = review_file.with_suffix(".tmp")
+
+    with temp_file.open(
+        "w", encoding="utf-8"
+    ) as file:
+
+        json.dump(
+            rejected,
+            file,
+            indent=2,
+            ensure_ascii=False,
+        )
+
+    temp_file.replace(review_file)
+
+    return (
+        accepted_original,
+        accepted_transformed,
+        rejected,
+    )
 
 
 def main():
@@ -2818,7 +3112,8 @@ def main():
     if len(raw_jobs) != len(title_rows):
         raise ValueError("Job title count mismatch")
 
-    validate_titles(raw_jobs, title_rows)
+    with redirect_stdout(io.StringIO()):
+        validate_titles(raw_jobs, title_rows)
 
     valid_pairs = [
         (record, title)
@@ -2841,29 +3136,52 @@ def main():
         valid_titles,
     )
 
+    excluded = len(raw_jobs) - len(valid_raw_jobs)
+
+    (
+        valid_raw_jobs,
+        transformed,
+        rejected,
+    ) = validate_and_quarantine(
+        valid_raw_jobs,
+        transformed,
+    )
+
     validate_jobs(
         valid_raw_jobs,
         transformed,
     )
 
+    report = {
+        "transformation_failures": len(rejected),
+        "failure_reasons": dict(
+            Counter(
+                item["reason"]
+                for item in rejected
+            )
+        ),
+    }
+
     tables, review = prepare_database_tables(
         valid_raw_jobs,
         transformed,
+        report,
     )
 
-    validate_database_tables(
+    validation = validate_database_tables(
         tables,
         review,
         allow_identity_review=True,
     )
 
-    excluded = len(raw_jobs) - len(valid_raw_jobs)
 
     show_summary(
         tables,
         transformed,
         excluded,
         review,
+        report,
+        validation,
     )
 
     return tables, review
