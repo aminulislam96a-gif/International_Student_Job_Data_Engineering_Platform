@@ -155,15 +155,6 @@ def ats_identity(value):
     return None
 
 
-def get_ats_info(source, url):
-    identity = ats_identity(url)
-
-    if identity and identity[0] == source:
-        return identity[1:]
-
-    return None, None
-
-
 def url_priority(url):
     host = urlsplit(url).hostname or ""
 
@@ -530,6 +521,74 @@ def fetch_jobs(source, board):
 
     return None
 
+def load_headcount_observations():
+    observations = {}
+    folder = ROOT / "data/raw/headcount"
+
+    for path in sorted(folder.glob("*/*.json")):
+        try:
+            with path.open(encoding="utf-8") as file:
+                snapshot = json.load(file)
+
+            if snapshot.get("complete") is not True:
+                continue
+
+            checked = clean_time(
+                snapshot.get("extracted_at")
+            )
+
+            if not checked:
+                continue
+
+            for page in snapshot.get("pages", []):
+                for job in page.get("data", []):
+                    job_id = str(job.get("job_id") or "")
+
+                    if not job_id:
+                        continue
+
+                    previous = observations.get(job_id)
+
+                    if previous is None or checked > previous:
+                        observations[job_id] = checked
+
+        except (OSError, ValueError, TypeError):
+            continue
+
+    return observations
+
+def headcount_currentness(record):
+    if not hasattr(headcount_currentness, "observations"):
+        headcount_currentness.observations = (
+            load_headcount_observations()
+        )
+
+    observations = headcount_currentness.observations
+    records = record.get("source_records") or [record]
+    evidence = []
+
+    for item in records:
+        if item.get("source") != "headcount":
+            continue
+
+        job = item.get("job") or {}
+
+        currentness = get_value(job.get("currentness"))
+        stale = get_value(job.get("stale"))
+
+        if currentness != "current" or stale is not False:
+            continue
+
+        job_id = str(
+            job.get("job_id") or item.get("job_id") or ""
+        )
+
+        checked = observations.get(job_id)
+
+        if checked:
+            evidence.append(("active", checked))
+
+    return evidence
 
 # Active if any posting is confirmed active.
 # Closed only if all known postings are confirmed closed.
@@ -607,13 +666,199 @@ def unknown_entry():
         "last_checked_at": None,
     }
 
+def fetch_historical_headcount(session, job_id):
+    endpoint = (
+        "https://api.headcountlabs.com/v1/jobs/"
+        f"{job_id}"
+    )
+
+    try:
+        response = session.get(
+            endpoint,
+            params={
+                "fields": "job_id,currentness,stale"
+            },
+            timeout=60,
+            allow_redirects=False,
+        )
+
+        if response.status_code in (401, 403, 429):
+            return "stop", None
+
+        if response.status_code >= 500:
+            return "stop", None
+
+        if response.status_code != 200:
+            return "unknown", None
+
+        payload = response.json()
+
+        if not isinstance(payload, dict):
+            return "unknown", None
+
+        job = payload.get("data")
+
+        if not isinstance(job, dict):
+            return "unknown", None
+
+        if str(job.get("job_id")) != str(job_id):
+            return "unknown", None
+
+        if job.get("stale") is not False:
+            return "unknown", None
+
+        status = {
+            "current": "active",
+            "not_current": "closed",
+        }.get(job.get("currentness"), "unknown")
+
+        if status == "unknown":
+            return status, None
+
+        checked = clean_time(
+            datetime.now(timezone.utc).isoformat()
+        )
+
+        return status, checked
+
+    except requests.RequestException:
+        return "stop", None
+
+    except (ValueError, TypeError):
+        return "unknown", None
+
+def check_historical_headcount(work, current):
+    from dotenv import load_dotenv
+    import time
+
+    load_dotenv(ROOT / ".env")
+
+    api_key = os.getenv("HEADCOUNT_API_KEY")
+
+    try:
+        limit = max(
+            0,
+            int(os.getenv("HEADCOUNT_HISTORY_LIMIT", "0"))
+        )
+    except ValueError:
+        limit = 0
+
+    observations = getattr(
+        headcount_currentness,
+        "observations",
+        {}
+    )
+
+    candidates = []
+    results = {}
+    attempts = {}
+
+    for (key, scoped), (evidence, url, old) in work.items():
+
+        if scoped in current[key]:
+            continue
+
+        if old.get("job_status") not in (
+            "active", "closed"
+        ):
+            continue
+
+        try:
+            parts = json.loads(scoped)
+        except (ValueError, TypeError):
+            parts = None
+
+        if isinstance(parts, list) and len(parts) == 3:
+
+            if parts[0] != "headcount":
+                continue
+
+            job_id = str(parts[2])
+
+        elif scoped == "legacy" and key in observations:
+            job_id = key
+
+        else:
+            continue
+
+        if not re.fullmatch(
+            r"[0-9a-fA-F-]{36}",
+            job_id
+        ):
+            continue
+
+        candidates.append((
+            old.get("historical_attempt_at") or "",
+            key,
+            scoped,
+            job_id,
+        ))
+
+    print(
+        "Historical Headcount candidates:",
+        len(candidates)
+    )
+
+    if not api_key or limit == 0:
+        print("Historical Headcount lookups disabled")
+        return results, attempts
+
+    with requests.Session() as session:
+
+        session.headers.update({
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "application/json",
+        })
+
+        for _, key, scoped, job_id in sorted(candidates):
+
+            if len(attempts) >= limit:
+                break
+
+            status, checked = fetch_historical_headcount(
+                session,
+                job_id
+            )
+
+            if status == "stop":
+                print(
+                    "Historical Headcount verification paused"
+                )
+                break
+
+            attempts[(key, scoped)] = clean_time(
+                datetime.now(timezone.utc).isoformat()
+            )
+
+            if status in ("active", "closed") and checked:
+                results[(key, scoped)] = (
+                    status,
+                    checked,
+                )
+
+            time.sleep(1.1)
+
+    print(
+        "Historical Headcount requests completed:",
+        len(attempts)
+    )
+
+    print(
+        "Historical Headcount confirmed:",
+        len(results)
+    )
+
+    return results, attempts
 
 # Restore known posting identities for historical checks.
 def previous_evidence(old):
     evidence = {}
 
     for item in old.get("postings", []):
-        key = tuple(item["key"])
+        if not isinstance(item, dict):
+            continue
+
+        key = tuple(item.get("key") or ())
 
         if key and (
             key[0] != "ats" or len(key) == 4
@@ -624,25 +869,27 @@ def previous_evidence(old):
                 None,
             )
 
-    if not evidence:
-        url = clean_job_url(old.get("job_url"))
-        identity = ats_identity(url)
+    if evidence:
+        return evidence
 
-        if identity:
-            evidence[("ats",) + identity] = (
-                url,
-                "unknown",
-                None,
-            )
+    url = clean_job_url(old.get("job_url"))
+    identity = ats_identity(url)
 
-        evidence[("unknown",)] = (
+    if identity:
+        evidence[("ats",) + identity] = (
+            url,
+            "unknown",
             None,
+        )
+
+    else:
+        evidence[("unknown",)] = (
+            url,
             "unknown",
             None,
         )
 
     return evidence
-
 
 def refresh_availability(raw_jobs):
     cache = load_availability()
@@ -668,12 +915,17 @@ def refresh_availability(raw_jobs):
 
     work = {}
     current = defaultdict(set)
+    headcount_statuses = {}
 
     for record in raw_jobs:
         key = str(record["job_id"])
         scoped = record_key(record)
 
         evidence, url = posting_evidence(record)
+
+        headcount_statuses[(key, scoped)] = (
+            headcount_currentness(record)
+        )
 
         old = variants[key].get(scoped, {})
         legacy = variants[key].get("legacy", {})
@@ -736,6 +988,10 @@ def refresh_availability(raw_jobs):
             ),
         )
 
+    hc_results, hc_attempts = (
+        check_historical_headcount(work, current)
+    )
+
     historical = 0
     historical_confirmed = 0
 
@@ -759,15 +1015,81 @@ def refresh_availability(raw_jobs):
                         timestamp,
                     )
 
+        
         status, checked, active_url = resolve_status(
             evidence
         )
 
+        provider_statuses = headcount_statuses.get(
+            (key, scoped), []
+        )
+
+        confirmed_active = [
+            timestamp
+            for provider_status, timestamp in provider_statuses
+            if provider_status == "active"
+        ]
+
+        latest_ats_check = max(
+            (
+                item[2]
+                for identity, item in evidence.items()
+                if identity[0] == "ats" and item[2]
+            ),
+            default=None,
+        )
+
+        if status == "unknown" and confirmed_active:
+            provider_checked = max(confirmed_active)
+
+            if (
+                not latest_ats_check
+                or provider_checked >= latest_ats_check
+            ):
+                status = "active"
+                checked = provider_checked
+                active_url = url
+
         if scoped not in current[key]:
+
+            hc_status, hc_checked = hc_results.get(
+                (key, scoped),
+                ("unknown", None),
+            )
+
+            ats_items = [
+                item
+                for identity, item in evidence.items()
+                if identity[0] == "ats"
+            ]
+
+            if hc_status == "active" and hc_checked:
+
+                if not checked or hc_checked >= checked:
+                    status = "active"
+                    checked = hc_checked
+                    active_url = url
+
+            elif hc_status == "closed" and hc_checked:
+
+                if (
+                    status != "active"
+                    and all(
+                        item[1] == "closed" and item[2]
+                        for item in ats_items
+                    )
+                ):
+                    status = "closed"
+                    checked = hc_checked
+
             historical += 1
             historical_confirmed += int(
                 status != "unknown"
             )
+
+        fresh_status = status
+        fresh_checked = checked
+
 
         old_time = clean_time(
             old.get("last_checked_at")
@@ -807,6 +1129,12 @@ def refresh_availability(raw_jobs):
             "job_url": active_url or url,
             "job_status": status,
             "last_checked_at": checked,
+            "historical_attempt_at": hc_attempts.get(
+                (key, scoped),
+                old.get("historical_attempt_at")
+            ),
+            "fresh_status": fresh_status,
+            "fresh_checked_at": fresh_checked,
             "postings": [
                 {
                     "key": list(identity),
