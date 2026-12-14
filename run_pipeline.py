@@ -1,4 +1,3 @@
-
 import sys
 import subprocess
 from pathlib import Path
@@ -15,7 +14,7 @@ PIPELINE = [
     ("Headcount Extraction", "Data_Extraction/headcount.py"),
     ("Deduplication", "Data_Inspection/deduplication.py"),
     ("Job Availability", "Data_Inspection/check_availability.py"),
-    ("Transformation and PostgreSQL Loading", "Data_Loading/load_jobs.py"),
+    ("Transformation and PostgreSQL Loading", "Data_loading/load_jobs.py"),
 ]
 
 
@@ -25,17 +24,26 @@ def run_pipeline():
     print("Started:", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     print("=" * 55, flush=True)
 
+    failed_extractions = []
+
     for step, (name, script) in enumerate(PIPELINE, 1):
+
+        # Stop downstream processing if extraction is incomplete
+        if step > 4 and failed_extractions:
+            print("\nEXTRACTION INCOMPLETE")
+            print("Failed sources:", ", ".join(failed_extractions))
+            print("Pipeline stopped. Database loading will not continue.")
+            return False
+
         file_path = ROOT / script
 
         print(f"\n[{step}/{len(PIPELINE)}] {name}")
         print("-" * 55, flush=True)
 
-        if not file_path.is_file():
-            print(f"ERROR: File not found: {script}", flush=True)
-            return False
-
         try:
+            if not file_path.is_file():
+                raise FileNotFoundError(f"File not found: {script}")
+
             subprocess.run(
                 [sys.executable, str(file_path)],
                 cwd=ROOT,
@@ -47,13 +55,31 @@ def run_pipeline():
         except subprocess.CalledProcessError as error:
             print(f"\nFAILED: {name}", flush=True)
             print(f"Exit code: {error.returncode}", flush=True)
-            print("Pipeline stopped. Database loading will not continue.", flush=True)
+
+            if step <= 4:
+                failed_extractions.append(name)
+                print("Continuing remaining extraction sources.", flush=True)
+                continue
+
+            print("Pipeline stopped. Database loading will not continue.")
             return False
 
         except Exception as error:
             print(f"\nFAILED: {name}", flush=True)
             print(f"Error: {error}", flush=True)
+
+            if step <= 4:
+                failed_extractions.append(name)
+                print("Continuing remaining extraction sources.", flush=True)
+                continue
+
             return False
+
+    # Check failures when running extraction stages only
+    if failed_extractions:
+        print("\nEXTRACTION INCOMPLETE")
+        print("Failed sources:", ", ".join(failed_extractions))
+        return False
 
     print("\n" + "=" * 55)
     print("PIPELINE COMPLETED SUCCESSFULLY")
