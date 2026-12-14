@@ -572,21 +572,30 @@ REQUIREMENTS = {
     ],
 
     "permanent_residency_required": [
-        r"\b(?:must|need(?:s)?|required|requires?)"
-        r"\s+(?:to\s+)?(?:be|have|hold)\s+(?:an?\s+)?"
-        r"(?:US\s+)?(?:lawful\s+)?"
-        r"permanent\s+resident\b",
+    r"\b(?:must|need(?:s)?|required|requires?)"
+    r"\s+(?:to\s+)?(?:be|have|hold)\s+(?:an?\s+)?"
+    r"(?:(?:US|united states)\s+)?(?:lawful\s+)?"
+    r"permanent\s+residents?\b",
 
-        r"\b(?:green\s*card|permanent\s+residen(?:cy|t))"
-        r"\b.{0,50}"
-        r"\b(?:required|mandatory|only)\b",
+    r"\b(?:green\s*card|permanent\s+residen(?:cy|t))"
+    r"\b.{0,50}"
+    r"\b(?:required|mandatory|only)\b",
 
-        r"\b(?:green\s*card\s+holders?|"
-        r"permanent\s+residents?)\s+only\b",
+    r"\b(?:green\s*card\s+holders?|"
+    r"permanent\s+residents?)\s+only\b",
 
-        r"\b(?:must|need(?:s)?|required|requires?)"
-        r"\s+(?:to\s+)?(?:have|hold)\s+"
-        r"(?:an?\s+)?green\s*card\b",
+    r"\b(?:must|need(?:s)?|required|requires?)"
+    r"\s+(?:to\s+)?(?:have|hold)\s+"
+    r"(?:an?\s+)?(?:(?:US|united states)\s+)?"
+    r"green\s*card\b",
+
+    r"\b(?:must|need(?:s)?|required|requires?)"
+    r"\s+(?:to\s+)?be\s+(?:an?\s+)?"
+    r"(?:(?:US|united states)\s+)?"
+    r"green\s*card\s+holders?\b",
+
+    r"\bonly\s+(?:(?:US|united states)\s+)?"
+    r"(?:green\s*card\s+holders?|permanent\s+residents?)\b",
     ],
 
     "us_person_required": [
@@ -743,6 +752,22 @@ def classify_student_eligibility(
                                 ambiguous.append(snippet)
                                 continue
 
+                        if reason == "permanent_residency_required":
+                            tail = statement[match.end():]
+
+                            alternative = re.match(
+                                r"\s*,?\s*or\s+"
+                                r"(?:(?:have|hold|possess|use|be on)\s+)?"
+                                r"(?:(?:valid|current|approved)\s+)?"
+                                r"(?:STEM[ -]*OPT|OPT|CPT)\b",
+                                tail,
+                                re.I,
+                            )
+
+                            if alternative:
+                                ambiguous.append(snippet)
+                                continue
+
                         items = evidence.setdefault(
                             reason,
                             [],
@@ -784,7 +809,6 @@ def classify_student_eligibility(
             )
         },
     }
-
 
 def classify_job(record):
     result = {
