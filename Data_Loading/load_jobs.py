@@ -1760,8 +1760,11 @@ def load_safe_jobs(
         if url:
             touched.add(("url", url))
 
-        # Save the in-memory identity state before writing.
-        identity_snapshot = dict(identities)
+        # Save only identities affected by the current job.
+        identity_snapshot = {
+            identity: identities.get(identity)
+            for identity in touched
+        }
 
         cursor.execute("SAVEPOINT job_record")
 
@@ -1817,9 +1820,12 @@ def load_safe_jobs(
                 "RELEASE SAVEPOINT job_record"
             )
 
-            # Restore Python state as well as PostgreSQL state.
-            identities.clear()
-            identities.update(identity_snapshot)
+            # Restore affected identities after rollback.
+            for identity, previous in identity_snapshot.items():
+                if previous is None:
+                    identities.pop(identity, None)
+                else:
+                    identities[identity] = previous
 
             counts["invalid"] += 1
             failures[type(error).__name__] += 1
@@ -2046,8 +2052,10 @@ def run_database_report(dry_run=False):
         for handler in console_handlers:
             handler.setLevel(logging.WARNING)
 
-        with redirect_stdout(io.StringIO()):
+        with redirect_stdout(io.StringIO()) as captured_output:
             summary = main(dry_run=dry_run)
+
+        print(captured_output.getvalue(), end="")
 
     finally:
         for handler, level in zip(
@@ -2090,6 +2098,11 @@ def run_database_report(dry_run=False):
     print("-" * 66)
 
     jobs = summary["jobs"]
+
+    reconciliation = summary["reconciliation"]
+    review_count = sum(reconciliation.get("review", {}).values())
+
+    print(f"{'Historical records under review':<35}{review_count:>10,}")
 
     print("\nJOB OPERATIONS")
     print(f"{'New jobs inserted':<35}{jobs.get('inserted', 0):>10,}")
