@@ -13,7 +13,11 @@ venv/
 env/
 
 # Generated data
-data/
+data/*
+!data/reference/
+data/reference/*
+!data/reference/job_title_mapping.csv
+!data/reference/job_title_mapping_full_review.csv
 
 # Archived files
 archive/
@@ -30,3 +34,8 @@ job_titles_review.txt
 *.log
 .DS_Store
 Thumbs.db
+
+# Execution logs and profiling files
+logs/
+*.prof
+extraction_results.txt
